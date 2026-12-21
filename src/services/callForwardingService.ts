@@ -1,27 +1,21 @@
 import { apiRequest } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
 
-/** "If the app does not answer, ring my mobile number" for normal phone calls. */
+/** "Forward To Mobile": rings the user's mobile when the app does not answer. */
 export interface CallForwarding {
   enabled: boolean;
   /** E.164, or empty when no number has been saved. */
   number: string;
   ringWindowSeconds: number;
-  forwardingTimeoutSeconds: number;
-  /** Server-supplied charge warning, shown beside the switch. */
-  costNotice: string;
 }
 
 interface ApiForwarding {
   enabled?: boolean;
   number?: string | null;
   ring_window_seconds?: number;
-  forwarding_timeout_seconds?: number;
-  cost_notice?: string;
 }
 
 const PATH = '/voice/api/mobile/forwarding/';
-const DEFAULT_NOTICE = 'Forwarded calls use normal PSTN minutes and may incur call charges.';
 const E164 = /^\+[1-9]\d{7,14}$/;
 
 /** The server requires exact E.164; spaces typed for readability are removed. */
@@ -42,8 +36,6 @@ function fromApi(api: ApiForwarding | null | undefined): CallForwarding {
     enabled: api?.enabled === true,
     number: typeof api?.number === 'string' ? api.number : '',
     ringWindowSeconds: seconds(api?.ring_window_seconds, 45),
-    forwardingTimeoutSeconds: seconds(api?.forwarding_timeout_seconds, 30),
-    costNotice: typeof api?.cost_notice === 'string' && api.cost_notice ? api.cost_notice : DEFAULT_NOTICE,
   };
 }
 

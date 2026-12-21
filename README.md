@@ -57,7 +57,7 @@ Actual calls still use foreground call-lifecycle support for audio.
 
 Add the Firebase Android client file for **`pro.callpilot.app`**, rebuild/install
 the native APK, and sign out/sign in once with emailed OTP to register this phone.
-The app's **Settings → Calls → Incoming calls while closed** shows registration
+The app's **Settings → Calls → Incoming Calls** shows registration
 readiness. Existing outgoing calling keeps its per-call authorization.
 
 See [step-by-step setup, rebuild and Redmi tests](docs/android-incoming-calls.md).

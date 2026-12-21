@@ -11,6 +11,7 @@ import { OptionPicker } from '../../components/settings/OptionPicker';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
 import { Avatar } from '../../components/ui/Avatar';
+import { BrandBorder } from '../../components/ui/BrandBorder';
 import { Card } from '../../components/ui/Card';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { Divider } from '../../components/ui/Divider';
@@ -38,8 +39,8 @@ import { OutOfHoursDestination } from '../../types';
 const SHOW_LOCAL_ONLY_SETTINGS = false;
 
 const APPEARANCE_TABS = [
-  { key: 'white' as const, label: 'White' },
-  { key: 'black' as const, label: 'Black' },
+  { key: 'white' as const, label: 'Light' },
+  { key: 'black' as const, label: 'Dark' },
 ];
 
 const STATUS_TABS = [
@@ -62,6 +63,9 @@ export default function SettingsScreen() {
   const pushReady = useCallStore((state) => state.pushReady);
   const pushDetail = useCallStore((state) => state.pushDetail);
   const [checkingPush, setCheckingPush] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  /** The user's own saved mobile; the API has no other per-user number. */
+  const [ownNumber, setOwnNumber] = useState('');
   const [callPushDiagnostics, setCallPushDiagnostics] = useState(() => nativeCallPush.getDiagnostics());
 
   const [hoursPickerOpen, setHoursPickerOpen] = useState(false);
@@ -79,7 +83,12 @@ export default function SettingsScreen() {
     setSignOutDevicesOpen(false);
   };
 
-  const header = <ScreenHeader title="Settings" showStatus={false} showBack />;
+  const header = (
+    <>
+      <ScreenHeader title="Settings" showStatus={false} showBack />
+      <BrandBorder />
+    </>
+  );
   const available = settings.availability === 'available';
 
   return (
@@ -91,7 +100,7 @@ export default function SettingsScreen() {
             {user?.name || 'Your account'}
           </AppText>
           <AppText variant="supporting" color={colors.onAccent} numberOfLines={1}>
-            {user?.businessNumber ? formatPhone(user.businessNumber) : user?.email ?? ''}
+            {ownNumber ? formatPhone(ownNumber) : user?.email ?? ''}
           </AppText>
         </View>
         {SHOW_LOCAL_ONLY_SETTINGS ? <View style={[styles.profilePill, { backgroundColor: available ? colors.mint : colors.amber }]}>
@@ -141,20 +150,21 @@ export default function SettingsScreen() {
       </> : null}
 
       <Animated.View entering={rise(100)}>
-      <SectionHeader title="Calls" />
+      <SectionHeader title="Calls" titleCase />
       <Card>
         {Platform.OS === 'android' ? <>
-          <AppText variant="cardTitle">Incoming calls while closed</AppText>
+          <AppText variant="cardTitle">Incoming Calls</AppText>
           <AppText variant="supporting">
-            {pushReady ? 'This phone is registered for incoming call notifications.' : pushDetail || 'Checking this phone’s push registration…'}
+            {pushReady ? 'Ready' : pushDetail || 'Checking…'}
           </AppText>
-          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check incoming call setup'}
+          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check'}
             disabled={checkingPush} onPress={() => {
               setCheckingPush(true);
               void notificationService.registerRemotePush().then((result) => {
                 useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
               }).finally(() => setCheckingPush(false));
             }} /> : null}
+          {showDiagnostics ? <>
           <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
           {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
             Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
@@ -162,10 +172,14 @@ export default function SettingsScreen() {
           {callPushDiagnostics ? <AppText variant="supporting">
             Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
           </AppText> : null}
-          <AppButton label="Refresh call diagnostics" onPress={() => setCallPushDiagnostics(nativeCallPush.getDiagnostics())} />
+          </> : null}
+          <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
+            setCallPushDiagnostics(nativeCallPush.getDiagnostics());
+            setShowDiagnostics(true);
+          }} />
           <Divider />
         </> : null}
-        <CallForwardingSetting />
+        <CallForwardingSetting onNumberLoaded={setOwnNumber} />
         {SHOW_LOCAL_ONLY_SETTINGS ? <>
         <Divider />
         <ToggleRow
@@ -193,7 +207,7 @@ export default function SettingsScreen() {
       </Animated.View>
 
       <Animated.View entering={rise(120)}>
-      <SectionHeader title="Appearance" />
+      <SectionHeader title="Appearance" titleCase />
       <SegmentedTabs
         tabs={APPEARANCE_TABS}
         selected={isDarkAppearance ? 'black' : 'white'}
@@ -205,11 +219,10 @@ export default function SettingsScreen() {
           void reloadAppAsync('Appearance changed').catch(() => undefined);
         }}
       />
-      <SectionHeader title="Sounds and haptics" />
+      <SectionHeader title="Sounds And Haptics" titleCase />
       <Card>
         <ToggleRow
           title="Sounds"
-          subtitle="Short, quiet taps and tones. Follows the silent switch."
           value={settings.soundsEnabled}
           onToggle={() => {
             settings.toggleSounds();
@@ -219,7 +232,6 @@ export default function SettingsScreen() {
         <Divider />
         <ToggleRow
           title="Haptics"
-          subtitle="Light vibration when you tap, dial and send"
           value={settings.hapticsEnabled}
           onToggle={() => {
             settings.toggleHaptics();
@@ -310,10 +322,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 12,
     // Dark account card in both appearances.
-    backgroundColor: isDarkAppearance ? colors.lightGrey : colors.primaryDark,
+    backgroundColor: isDarkAppearance ? colors.lightGrey : '#000000',
     borderRadius: 18,
     padding: 16,
-    marginTop: spacing.xs,
+    marginTop: spacing.lg,
   },
   profileTexts: {
     flex: 1,

@@ -88,9 +88,8 @@ source. Do not manually maintain the generated `android/` directory.
    handset-bound sessions. If the account signs in without a code, enable its
    existing two-step sign-in in CallPilot and sign in again.
 3. Allow CallPilot notifications and microphone access.
-4. Open **Settings → Calls → Incoming calls while closed**. It must say that the
-   phone is registered for incoming call notifications. If it is not ready,
-   use **Check incoming call setup** and read the displayed error.
+4. Open **Settings → Calls → Incoming Calls**. It must say
+   **Ready**. If it does not, use **Check** and read the displayed error.
 
 The app registers the **native FCM token**, not an Expo push token. It updates
 token rotations and associates the registration with the exact signed-in device
@@ -159,8 +158,8 @@ adb logcat -s CallPilotPush
 
 Calls working while the app remains in memory may be arriving through the
 Telnyx SDK connection. That alone does not verify the Firebase wake-up path.
-The updated APK shows a persistent result under **Settings → Calls → Incoming
-calls while closed → Refresh call diagnostics**, even after restarting the app:
+The updated APK shows a persistent result under **Settings → Calls →
+Incoming Calls → Diagnostics**, even after restarting the app:
 
 | Result | Meaning / next check |
 | --- | --- |
@@ -222,7 +221,7 @@ for `call_cancelled reason=… was_ringing=…` under the `CallPilotPush` log ta
 
 ## If the app does not answer
 
-**Settings → Calls → If the app does not answer, ring my mobile number** saves a
+**Settings → Calls → Forward To Mobile** saves a
 per-user forwarding number (`/voice/api/mobile/forwarding/`). It is off by
 default, applies to normal phone calls only and uses paid PSTN minutes. A phone
 that is powered off, offline or force-stopped cannot receive a push, so this

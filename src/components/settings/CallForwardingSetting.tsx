@@ -7,16 +7,22 @@ import {
   normalizeForwardingNumber,
 } from '../../services/callForwardingService';
 import { colors, spacing } from '../../theme';
+import { formatPhone } from '../../utils/formatPhone';
 import { AppButton } from '../ui/AppButton';
 import { AppInput } from '../ui/AppInput';
 import { AppText } from '../ui/AppText';
 import { ToggleRow } from '../ui/ToggleRow';
 
-const TITLE = 'If the app does not answer, ring my mobile number';
-const NUMBER_ERROR = 'Enter the full number with country code, for example +447911123456.';
+const TITLE = 'Forward To Mobile';
+const NUMBER_ERROR = 'Include the country code, e.g. +44 7911 123456.';
+
+interface CallForwardingSettingProps {
+  /** Reports the number the server holds for the signed-in user. */
+  onNumberLoaded?: (number: string) => void;
+}
 
 /** Off by default. Applies to normal phone calls only; WhatsApp calls go to voicemail. */
-export function CallForwardingSetting() {
+export function CallForwardingSetting({ onNumberLoaded }: CallForwardingSettingProps) {
   const [saved, setSaved] = useState<CallForwarding | null>(null);
   const [enabled, setEnabled] = useState(false);
   const [number, setNumber] = useState('');
@@ -24,15 +30,16 @@ export function CallForwardingSetting() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
-  const apply = (value: CallForwarding) => {
+  const apply = useCallback((value: CallForwarding) => {
     setSaved(value);
     setEnabled(value.enabled);
-    setNumber(value.number);
-  };
+    setNumber(value.number ? formatPhone(value.number) : '');
+    onNumberLoaded?.(value.number);
+  }, [onNumberLoaded]);
 
   const fetchSetting = useCallback(() => {
     callForwardingService.get().then(apply).catch(() => setLoadFailed(true));
-  }, []);
+  }, [apply]);
 
   useEffect(() => {
     fetchSetting();
@@ -77,7 +84,7 @@ export function CallForwardingSetting() {
       <View style={styles.block}>
         <AppText variant="cardTitle">{TITLE}</AppText>
         <AppText variant="supporting" color={colors.textSecondary}>
-          Could not load this setting. Check your connection.
+          Could not load.
         </AppText>
         <AppButton label="Try again" variant="secondary" compact onPress={retry} />
       </View>
@@ -86,9 +93,7 @@ export function CallForwardingSetting() {
 
   const normalized = normalizeForwardingNumber(number);
   const dirty = saved !== null && (enabled !== saved.enabled || normalized !== saved.number);
-  const subtitle = saved
-    ? `Rings your mobile for up to ${saved.forwardingTimeoutSeconds} seconds after the app has rung for ${saved.ringWindowSeconds} seconds. Normal phone calls only, not WhatsApp.`
-    : 'Loading…';
+  const subtitle = `After ${saved?.ringWindowSeconds ?? 45} seconds. Call charges apply.`;
 
   return (
     <View style={styles.block}>
@@ -98,7 +103,7 @@ export function CallForwardingSetting() {
           <AppInput
             label="Mobile number"
             accessibilityLabel="Mobile number to ring"
-            placeholder="+447911123456"
+            placeholder="+44 7911 123456"
             keyboardType="phone-pad"
             autoComplete="tel"
             value={number}
@@ -107,19 +112,18 @@ export function CallForwardingSetting() {
               setNumber(value);
               setError('');
             }}
+            onBlur={() => {
+              if (isE164(normalized)) setNumber(formatPhone(normalized));
+            }}
             error={error || undefined}
           />
-          <AppText variant="supporting" color={colors.textSecondary}>
-            {saved.costNotice}
-          </AppText>
-          {dirty ? (
-            <AppButton
-              label="Save mobile number"
-              loading={saving}
-              disabled={saving}
-              onPress={() => void save(true)}
-            />
-          ) : null}
+          <AppButton
+            label="Save"
+            accessibilityLabel="Save mobile number"
+            loading={saving}
+            disabled={saving || !dirty}
+            onPress={() => void save(true)}
+          />
         </>
       ) : error ? (
         <AppText variant="caption" color={colors.error}>
