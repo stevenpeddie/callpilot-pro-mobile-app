@@ -192,6 +192,24 @@ const liveContactService = {
     await jigsaw(`contacts/${encodeURIComponent(id)}/`, 'DELETE');
   },
 
+  /**
+   * Record > Change Number. PATCH J contacts/CONTACT_UUID/ (guide section 12)
+   * with the new `phone`; `keep_old` asks the server to keep the old number
+   * as the other phone on the CRM / ATS record. Returns the saved contact.
+   */
+  async changeNumber(id: string, mobile: string, keepOld: boolean): Promise<Contact> {
+    const data = await jigsaw<ApiContact>(`contacts/${encodeURIComponent(id)}/`, 'PATCH', {
+      phone: mobile,
+      keep_old: keepOld,
+    });
+    return mapContact(data);
+  },
+
+  /** Undo an automatic number change (within 7 days). Not yet in the backend guide. */
+  async undoNumberChange(id: string, changeId?: string): Promise<void> {
+    await jigsaw(`mobile/contacts/${encodeURIComponent(id)}/number/undo/`, 'POST', changeId ? { change_uid: changeId } : {});
+  },
+
   /** Kick off a full ATS contact sync; returns the job snapshot. */
   async syncContacts(): Promise<ContactSyncJob | undefined> {
     const data = await jigsaw<{ job?: ContactSyncJob }>('contacts/sync/', 'POST', {});
@@ -238,6 +256,15 @@ const mockContactService: typeof liveContactService = {
     await mockDelay(150);
   },
   async deleteContact() {
+    await mockDelay(200);
+  },
+  async changeNumber(id: string, mobile: string) {
+    await mockDelay(300);
+    const contact = mockContacts.find((c) => c.id === id);
+    if (!contact) throw new ApiError(404, null, 'Contact not found');
+    return { ...contact, phone: mobile };
+  },
+  async undoNumberChange() {
     await mockDelay(200);
   },
   async syncContacts() {

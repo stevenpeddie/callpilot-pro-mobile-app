@@ -1,7 +1,14 @@
 import { Tabs, useRouter } from 'expo-router';
 import { Bell, Grip, MessageCircle, Phone, UserRound } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef } from 'react';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { feedback } from '../../services/feedback';
 import { mergeConversationsByContact } from '../../services/mappers';
 import { usePop } from '../ui/motion';
@@ -9,7 +16,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAlertStore } from '../../store/alertStore';
 import { useMessageStore } from '../../store/messageStore';
-import { colors, fontFamily, spacing } from '../../theme';
+import { colors, fontFamily, spacing, typography } from '../../theme';
 import { AppText } from '../ui/AppText';
 
 /** Tab bar props as expected by expo-router's vendored bottom-tabs navigator. */
@@ -56,7 +63,6 @@ interface TabItemProps {
 }
 
 function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemProps) {
-  const color = active ? colors.aiBlue : colors.black;
   const { style: popStyle, pop } = usePop();
   // Active icon scales 1.0 → 1.1 → 1.0 when it becomes active (Fix list §9).
   const wasActive = useRef(active);
@@ -64,6 +70,21 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
     if (active && !wasActive.current) pop();
     wasActive.current = active;
   }, [active, pop]);
+  // Icon and label colour fade to AI Blue in 200 ms. A fade, so it also runs
+  // with Reduce Motion on.
+  const progress = useSharedValue(active ? 1 : 0);
+  useEffect(() => {
+    progress.value = withTiming(active ? 1 : 0, {
+      duration: 200,
+      easing: Easing.out(Easing.cubic),
+      reduceMotion: ReduceMotion.Never,
+    });
+  }, [active, progress]);
+  const idleIconStyle = useAnimatedStyle(() => ({ opacity: 1 - progress.value }));
+  const activeIconStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const labelColorStyle = useAnimatedStyle(() => ({
+    color: interpolateColor(progress.value, [0, 1], [colors.black, colors.aiBlue]),
+  }));
   return (
     <Pressable
       accessibilityRole="tab"
@@ -76,7 +97,12 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
       style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
     >
       <Animated.View style={popStyle}>
-        <Icon size={24} color={color} strokeWidth={active ? 2.2 : 1.8} />
+        <Animated.View style={idleIconStyle}>
+          <Icon size={24} color={colors.black} strokeWidth={1.8} />
+        </Animated.View>
+        <Animated.View style={[StyleSheet.absoluteFill, activeIconStyle]}>
+          <Icon size={24} color={colors.aiBlue} strokeWidth={2.2} />
+        </Animated.View>
         {badge ? (
           <View style={styles.badge}>
             <AppText style={styles.badgeText} color={colors.onAccent}>
@@ -85,9 +111,9 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
           </View>
         ) : null}
       </Animated.View>
-      <AppText variant="tabLabel" color={color} style={active ? styles.labelActive : undefined}>
+      <Animated.Text style={[typography.tabLabel, labelColorStyle, active && styles.labelActive]}>
         {label}
-      </AppText>
+      </Animated.Text>
     </Pressable>
   );
 }

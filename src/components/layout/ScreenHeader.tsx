@@ -43,7 +43,7 @@ export function ScreenHeader({
   showBack = false,
 }: ScreenHeaderProps) {
   const insets = useSafeAreaInsets();
-  const userName = useAuthStore((s) => s.user?.name ?? '');
+  const userName = useAuthStore((s) => s.user?.name || s.user?.email || '');
   const available = useSettingsStore((s) => s.availability === 'available');
   const openSettings = () => router.navigate('/(tabs)/settings');
 

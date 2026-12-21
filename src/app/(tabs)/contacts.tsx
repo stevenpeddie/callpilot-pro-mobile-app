@@ -1,87 +1,59 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import { AlertCircle, Check } from 'lucide-react-native';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Pressable, SectionList, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ContactListItem } from '../../components/contacts/ContactListItem';
+import { ContactsFilter, FilterChips } from '../../components/contacts/FilterChips';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
+import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts } from '../../hooks/useContacts';
 import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { feedback } from '../../services/feedback';
 import { contactService } from '../../services/contactService';
-import { colors, fontFamily, spacing } from '../../theme';
-import { Contact, ContactCategory } from '../../types';
-import { displayName } from '../../utils/messageMeta';
-
-type ContactsTab = 'all' | ContactCategory;
-
-const TABS = [
-  { key: 'all' as const, label: 'All' },
-  { key: 'candidate' as const, label: 'Candidates' },
-  { key: 'client' as const, label: 'Clients' },
-  { key: 'supplier' as const, label: 'Suppliers' },
-  { key: 'staff' as const, label: 'Staff' },
-];
+import { colors, fontFamily, layout } from '../../theme';
+import { Contact } from '../../types';
+import { buildSections, cleanName, companyName } from '../../utils/contactDisplay';
 
 /** queued / running sync jobs are in progress (guide section 12). */
 const isSyncActive = (status?: string) => status === 'queued' || status === 'running';
 
 function normalise(text: string): string {
-  return text.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
+  return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 }
 
 function matchesSearch(contact: Contact, q: string): boolean {
   const digits = q.replace(/[^\d]/g, '');
-  const name = normalise(contact.name);
+  const name = normalise(cleanName(contact.name));
+  const company = companyName(contact.company);
   return (
     name.includes(q) ||
     // "joh smi" matches "John Smith"
     q.split(/\s+/).every((word) => name.includes(word)) ||
     (digits.length >= 3 && contact.phone.replace(/[^\d]/g, '').includes(digits)) ||
     Boolean(contact.email && normalise(contact.email).includes(q)) ||
-    Boolean(contact.company && normalise(contact.company).includes(q))
+    Boolean(company && normalise(company).includes(q))
   );
-}
-
-interface LetterGroup {
-  letter: string;
-  contacts: Contact[];
-}
-
-function groupByLetter(contacts: Contact[]): LetterGroup[] {
-  const groups = new Map<string, Contact[]>();
-  for (const contact of contacts) {
-    const words = displayName(contact.name).trim().split(/\s+/);
-    const surname = words[words.length - 1] ?? contact.name;
-    const letter = (surname[0] ?? '#').toUpperCase();
-    const existing = groups.get(letter);
-    if (existing) existing.push(contact);
-    else groups.set(letter, [contact]);
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([letter, list]) => ({
-      letter,
-      contacts: list.sort((a, b) => displayName(a.name).localeCompare(displayName(b.name))),
-    }));
 }
 
 export default function ContactsScreen() {
   const router = useRouter();
-  const [tab, setTab] = useState<ContactsTab>('all');
+  const [tab, setTab] = useState<ContactsFilter>('all');
   const [search, setSearch] = useState('');
+  // Rows fade in and rise on first load only; filtering, searching and
+  // scrolling show rows straight away.
+  const [rowsEnter, setRowsEnter] = useState(true);
 
   // The whole ATS book is loaded (every page), so search filters instantly
   // as you type and the tab counts match the CRM / ATS.
   const { data: contacts, isLoading, isError, refetch } = useContacts();
-  const { startCall, openConversation } = useCommunications();
+  const { startCall } = useCommunications();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
 
@@ -96,13 +68,8 @@ export default function ContactsScreen() {
     queryFn: () => contactService.getSyncStatus(),
     refetchInterval: (q) => (isSyncActive(q.state.data?.status) ? 3000 : false),
   });
-  // Real time of the last COMPLETED sync, from the mobile directory.
-  const { data: directory, refetch: refetchDirectory } = useQuery({
-    queryKey: ['contact-directory'],
-    queryFn: () => contactService.getDirectoryInfo(),
-  });
 
-  // When a sync finishes, reload the directory and its counts once.
+  // When a sync finishes, reload the directory once.
   const lastJobStatus = useRef(syncJob?.status);
   useEffect(() => {
     const before = lastJobStatus.current;
@@ -110,9 +77,8 @@ export default function ContactsScreen() {
     if (isSyncActive(before) && syncJob?.status === 'completed') {
       feedback.refreshed();
       void queryClient.invalidateQueries({ queryKey: ['contacts'] });
-      void refetchDirectory();
     }
-  }, [syncJob?.status, queryClient, refetchDirectory]);
+  }, [syncJob?.status, queryClient]);
 
   const startSync = () => {
     if (!mayStartSync || syncing || isSyncActive(syncJob?.status)) return;
@@ -132,10 +98,26 @@ export default function ContactsScreen() {
     return list.filter((c) => matchesSearch(c, q));
   }, [contacts, tab, search]);
 
-  const groups = useMemo(() => groupByLetter(filtered), [filtered]);
+  const sections = useMemo(() => buildSections(filtered), [filtered]);
+  const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
+  // Position of each row in the whole list, for the 30 ms stagger.
+  const rowIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const s of sections) for (const row of s.data) map.set(row.contact.id, map.size);
+    return map;
+  }, [sections]);
 
   const openContact = (contact: Contact) =>
     router.push({ pathname: '/contact/[id]', params: { id: contact.id } });
+
+  const changeTab = (next: ContactsFilter) => {
+    setRowsEnter(false);
+    setTab(next);
+  };
+  const changeSearch = (text: string) => {
+    setRowsEnter(false);
+    setSearch(text);
+  };
 
   const header = (
     <ScreenHeader
@@ -143,93 +125,49 @@ export default function ContactsScreen() {
       showSearch
       searchPlaceholder="Search name, number or company"
       searchValue={search}
-      onSearchChange={setSearch}
+      onSearchChange={changeSearch}
     />
   );
 
   const syncRunning = syncing || isSyncActive(syncJob?.status);
-  const lastSyncedAt = directory?.lastSyncedAt ?? syncJob?.finished_at ?? null;
-  const lastSync = lastSyncedAt
-    ? new Date(lastSyncedAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
-    : null;
-  // Plain English only; the raw sync error is never shown.
-  const syncText = syncRunning
-    ? `Syncing with your CRM / ATS · ${syncJob?.processed ?? 0} processed`
-    : syncJob?.status === 'failed' || syncJob?.error
-      ? `Last sync did not finish${lastSync ? ` · last good sync ${lastSync}` : ''}`
-      : lastSync
-        ? `Last synced ${lastSync}`
-        : 'Not synced yet';
+  const countText = search.trim()
+    ? visibleCount === 1
+      ? '1 result'
+      : `${visibleCount.toLocaleString('en-GB')} results`
+    : visibleCount === 1
+      ? '1 contact'
+      : `${visibleCount.toLocaleString('en-GB')} contacts`;
 
   return (
     <ScreenContainer header={header} padded={false}>
+      <FilterChips value={tab} onChange={changeTab} />
       {isLoading ? (
         <LoadingState label="Loading contacts…" />
       ) : isError ? (
         <ErrorState description="Could not load your ATS contacts." onRetry={() => void refetch()} />
       ) : (
-        <Animated.FlatList
-          data={groups}
-          keyExtractor={(g) => g.letter}
+        <SectionList
+          style={styles.list}
+          sections={sections}
+          keyExtractor={(row) => row.contact.id}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
+          stickySectionHeadersEnabled={false}
+          keyboardShouldPersistTaps="handled"
+          onScrollBeginDrag={() => setRowsEnter(false)}
+          initialNumToRender={16}
           ListHeaderComponent={
-            <View>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.filters}
-                scrollEnabled={false}
-              >
-                {TABS.map((t) => {
-                  const active = t.key === tab;
-                  return (
-                    <Pressable
-                      key={t.key}
-                      accessibilityRole="tab"
-                      accessibilityState={{ selected: active }}
-                      onPress={() => setTab(t.key)}
-                      style={[styles.filter, active && styles.filterActive]}
-                    >
-                      <AppText
-                        style={styles.filterText}
-                        color={active ? colors.white : colors.black}
-                        numberOfLines={1}
-                        adjustsFontSizeToFit
-                      >
-                        {t.label}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-              {search.trim() ? (
-                <AppText variant="caption" style={styles.resultCount} accessibilityLiveRegion="polite">
-                  {filtered.length === 1 ? '1 result' : `${filtered.length} results`}
-                </AppText>
+            <View style={styles.countRow}>
+              <AppText variant="caption" numberOfLines={1} style={styles.countText} accessibilityLiveRegion="polite">
+                {syncRunning ? `${countText} · syncing with your CRM / ATS` : countText}
+              </AppText>
+              {mayStartSync && !syncRunning ? (
+                <Pressable accessibilityRole="button" onPress={startSync} hitSlop={8}>
+                  <AppText style={styles.syncAction} color={colors.aiBlue}>
+                    Sync now
+                  </AppText>
+                </Pressable>
               ) : null}
-              <View style={styles.syncRow}>
-                {syncJob?.error ? (
-                  <AlertCircle size={14} color={colors.red} />
-                ) : (
-                  <Check size={14} color={colors.mint} strokeWidth={2.6} />
-                )}
-                <AppText variant="caption" numberOfLines={1} style={styles.syncText}>
-                  {syncText}
-                </AppText>
-                {mayStartSync || syncRunning ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={startSync}
-                    disabled={syncRunning}
-                    hitSlop={8}
-                  >
-                    <AppText style={styles.syncAction} color={colors.aiBlue}>
-                      {syncRunning ? 'Syncing…' : 'Sync now'}
-                    </AppText>
-                  </Pressable>
-                ) : null}
-              </View>
             </View>
           }
           ListEmptyComponent={
@@ -240,21 +178,19 @@ export default function ContactsScreen() {
               }
             />
           }
+          renderSectionHeader={({ section }) => (
+            <AppText variant="sectionTitle" style={styles.sectionLetter}>
+              {section.title}
+            </AppText>
+          )}
           renderItem={({ item }) => (
-            <View>
-              <AppText variant="sectionTitle" style={styles.groupLetter}>
-                {item.letter}
-              </AppText>
-              {item.contacts.map((contact) => (
-                <ContactListItem
-                  key={contact.id}
-                  contact={contact}
-                  onPress={() => openContact(contact)}
-                  onCall={() => startCall(contact.phone, contact)}
-                  onMessage={() => openConversation(contact, 'whatsapp')}
-                />
-              ))}
-            </View>
+            <Animated.View entering={rowsEnter ? listEnter(rowIndex.get(item.contact.id) ?? 0) : undefined}>
+              <ContactListItem
+                row={item}
+                onPress={() => openContact(item.contact)}
+                onCall={() => startCall(item.contact.phone, item.contact)}
+              />
+            </Animated.View>
           )}
         />
       )}
@@ -263,55 +199,30 @@ export default function ContactsScreen() {
 }
 
 const styles = StyleSheet.create({
-  listContent: {
-    paddingBottom: spacing.xl,
-  },
-  filters: {
-    flexGrow: 1,
-    gap: 6,
-    paddingHorizontal: 20,
-    paddingTop: spacing.xs,
-  },
-  // Five equal widths (All, Candidates, Clients, Suppliers, Staff).
-  filter: {
+  list: {
     flex: 1,
-    paddingHorizontal: 4,
-    height: 36,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: colors.line,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
-  filterActive: {
-    backgroundColor: colors.black,
-    borderColor: colors.black,
+  listContent: {
+    paddingBottom: layout.pad,
   },
-  filterText: {
-    fontFamily: fontFamily.bold,
-    fontSize: 12,
-  },
-  resultCount: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-  },
-  syncRow: {
+  countRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 20,
-    paddingTop: 12,
+    paddingHorizontal: layout.pad,
+    paddingTop: layout.headerTop,
   },
-  syncText: {
+  countText: {
     flex: 1,
   },
   syncAction: {
     fontFamily: fontFamily.bold,
     fontSize: 12,
   },
-  groupLetter: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 4,
+  sectionLetter: {
+    fontSize: layout.section,
+    paddingHorizontal: layout.pad,
+    paddingTop: layout.sectionTop + 8,
+    paddingBottom: layout.sectionBottom,
   },
 });

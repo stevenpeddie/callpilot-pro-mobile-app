@@ -3,6 +3,20 @@ import type { ATSDocument } from './ats';
 /** 'staff' = our own team (Fix list §1.5 / §5.3); never logged as a candidate. */
 export type ContactCategory = 'candidate' | 'client' | 'supplier' | 'staff';
 
+/**
+ * A number the server changed automatically (e.g. "my new number is …" on
+ * WhatsApp). Shown on Record as a banner with Undo.
+ */
+export interface ContactNumberChange {
+  id?: string;
+  /** whatsapp, sms or email. */
+  source: string;
+  changedAt: string;
+  previousNumber?: string;
+  /** Undo is offered until this time (7 days after the change). */
+  undoUntil?: string;
+}
+
 export interface Contact {
   id: string;
   name: string;
@@ -26,11 +40,13 @@ export interface Contact {
   warning?: string;
   /** Link to the record in the ATS (JobAdder), when known. */
   atsUrl?: string;
+  /** Latest automatic number change, when the server reports one. */
+  numberChange?: ContactNumberChange;
 }
 
 export const contactCategoryLabel: Record<ContactCategory, string> = {
   candidate: 'Candidate',
-  client: 'Client contact',
+  client: 'Client',
   supplier: 'Supplier',
   staff: 'Staff',
 };

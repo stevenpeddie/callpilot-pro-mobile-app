@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatPhone } from '../src/utils/formatPhone.ts';
+import { formatPhone, formatUk } from '../src/utils/formatPhone.ts';
 import { friendlyCallError, lineStatusText, retryAfterSeconds } from '../src/utils/lineStatus.ts';
 
 test('UK numbers are grouped the way they are written', () => {
@@ -10,6 +10,16 @@ test('UK numbers are grouped the way they are written', () => {
   assert.equal(formatPhone('07700900456'), '07700 900456');
   assert.equal(formatPhone('+442079460958'), '+44 20 7946 0958');
   assert.equal(formatPhone('02035550190'), '020 3555 0190');
+});
+
+test('UK display: mobiles national, other UK numbers +44', () => {
+  assert.equal(formatUk('+447700900456'), '07700 900456');
+  assert.equal(formatUk('07700900456'), '07700 900456');
+  assert.equal(formatUk('01218161573'), '+44 121 816 1573');
+  assert.equal(formatUk('+441218161573'), '+44 121 816 1573');
+  assert.equal(formatUk('00442079460958'), '+44 20 7946 0958');
+  assert.equal(formatUk('+14155550132'), '+1 415 555 0132');
+  assert.equal(formatUk('0770'), '0770');
 });
 
 test('international numbers keep their country code', () => {

@@ -74,6 +74,28 @@ export function formatPhone(input: string): string {
   return raw;
 }
 
+/**
+ * Go-Live UK display: mobiles in national form, every other UK number in
+ * international form. Non-UK numbers fall back to formatPhone.
+ *   "+447700900456" -> "07700 900456"
+ *   "01218161573"   -> "+44 121 816 1573"
+ */
+export function formatUk(input: string): string {
+  const raw = normalizePhone(input);
+  const national = raw.startsWith('+44')
+    ? raw.slice(3).replace(/^0/, '')
+    : raw.startsWith('0044')
+      ? raw.slice(4)
+      : /^0\d{9,10}$/.test(raw)
+        ? raw.slice(1)
+        : null;
+  if (national) {
+    const n = formatUkNational(national);
+    if (n) return national.startsWith('7') ? `0${n}` : `+44 ${n}`;
+  }
+  return formatPhone(input);
+}
+
 export function isDiallable(input: string): boolean {
   const raw = normalizePhone(input).replace(/[#*]/g, '');
   return raw.replace(/\D/g, '').length >= 3;

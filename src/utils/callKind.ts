@@ -9,7 +9,7 @@ export const CALL_KIND_LABEL: Record<CallKind, string> = {
   outgoing: 'Outgoing',
   received: 'Received',
   missed: 'Missed',
-  no_answer: 'No Answer',
+  no_answer: 'No answer',
   voicemail: 'Voicemail',
 };
 

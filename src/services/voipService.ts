@@ -240,6 +240,28 @@ export async function fetchCallIdentity(): Promise<{ callerId?: string; extensio
   return identity;
 }
 
+let identityCache: Promise<{ callerId?: string; extensionUid?: string }> | null = null;
+
+/**
+ * Warms the caller ID + extension ahead of the first call so the per-call
+ * authorization only waits for the session proof. An incomplete answer is
+ * not kept, so the next call fetches it again.
+ */
+export function prefetchCallIdentity(): Promise<{ callerId?: string; extensionUid?: string }> {
+  if (!identityCache) {
+    identityCache = fetchCallIdentity().then((identity) => {
+      if (!identity.callerId) identityCache = null;
+      return identity;
+    });
+  }
+  return identityCache;
+}
+
+/** Forgets the warmed identity (sign-out). */
+export function clearCallIdentity(): void {
+  identityCache = null;
+}
+
 export interface CallAuthorization {
   callerId?: string;
   /** SIP headers the CallPilot backend requires on every outbound call. */
@@ -255,7 +277,7 @@ export interface CallAuthorization {
 export async function authorizeOutboundCall(): Promise<CallAuthorization> {
   const [session, identity] = await Promise.all([
     apiRequest<Record<string, unknown>>('/voice/api/token/', { method: 'POST' }),
-    fetchCallIdentity(),
+    prefetchCallIdentity(),
   ]);
   const proof = session?.call_session_proof;
   if (typeof proof !== 'string' || !proof) {

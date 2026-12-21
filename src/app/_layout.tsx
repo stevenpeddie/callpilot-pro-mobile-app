@@ -177,6 +177,7 @@ export default function RootLayout() {
             <Stack.Screen name="chat/[id]" />
             <Stack.Screen name="keypad" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="contact/[id]" />
+            <Stack.Screen name="alert-settings" />
           </Stack.Protected>
       </Stack>
       {/* Expo Go: hidden WebView that runs the Telnyx browser SDK. */}

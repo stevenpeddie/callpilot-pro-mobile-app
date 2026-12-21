@@ -13,6 +13,11 @@ interface SegmentedTabsProps<T extends string> {
   tabs: SegmentedTab<T>[];
   selected: T;
   onSelect: (key: T) => void;
+  /**
+   * Optional fill per tab for the selected pill (white writing on it), e.g.
+   * Messages: All AI Blue, WhatsApp Mint, SMS AI Blue, Email Amber.
+   */
+  selectedColors?: Partial<Record<T, string>>;
 }
 
 const PAD = spacing.xs;
@@ -25,6 +30,7 @@ export function SegmentedTabs<T extends string>({
   tabs,
   selected,
   onSelect,
+  selectedColors,
 }: SegmentedTabsProps<T>) {
   const [containerWidth, setContainerWidth] = useState(0);
   const tabWidth = containerWidth > 0 ? (containerWidth - PAD * 2) / tabs.length : 0;
@@ -47,13 +53,16 @@ export function SegmentedTabs<T extends string>({
     }),
     [selectedIndex, tabWidth],
   );
+  const fill = selectedColors?.[selected];
 
   return (
     <View
       style={styles.container}
       onLayout={(event) => setContainerWidth(event.nativeEvent.layout.width)}
     >
-      {tabWidth > 0 ? <Animated.View style={[styles.pill, pillStyle]} /> : null}
+      {tabWidth > 0 ? (
+        <Animated.View style={[styles.pill, fill ? { backgroundColor: fill } : null, pillStyle]} />
+      ) : null}
       {tabs.map((tab) => {
         const active = tab.key === selected;
         return (
@@ -66,7 +75,7 @@ export function SegmentedTabs<T extends string>({
           >
             <AppText
               style={active ? styles.labelActive : styles.label}
-              color={colors.black}
+              color={active && fill ? colors.onAccent : colors.black}
               numberOfLines={1}
             >
               {tab.label}

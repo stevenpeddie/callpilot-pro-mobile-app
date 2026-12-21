@@ -9,23 +9,29 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
-import { listEnter } from '../../components/ui/motion';
+import { listEnter, listLayout, newItemEnter } from '../../components/ui/motion';
 import { useContacts } from '../../hooks/useContacts';
 import { mergeConversationsByContact } from '../../services/mappers';
 import { useMessageStore } from '../../store/messageStore';
-import { spacing } from '../../theme';
+import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, spacing } from '../../theme';
 
-type MessagesTab = 'all' | 'whatsapp' | 'sms';
+type MessagesTab = 'all' | 'whatsapp' | 'sms' | 'email';
 
 const TABS = [
   { key: 'all' as const, label: 'All' },
-  { key: 'whatsapp' as const, label: 'WhatsApp' },
-  { key: 'sms' as const, label: 'SMS' },
+  { key: 'whatsapp' as const, label: CHANNEL_LABEL.whatsapp },
+  { key: 'sms' as const, label: CHANNEL_LABEL.sms },
+  { key: 'email' as const, label: CHANNEL_LABEL.email },
 ];
+
+/** The selected filter takes its channel colour; "All" is AI Blue. */
+const TAB_COLOURS: Record<MessagesTab, string> = { all: ACCENT.aiBlue, ...CHANNEL_COLOUR };
 
 export default function MessagesScreen() {
   const router = useRouter();
   const [tab, setTab] = useState<MessagesTab>('all');
+  // Conversations newer than this arrived while the list was open (they slide in).
+  const [openedAt] = useState(() => Date.now());
   const search = '';
   const { status, conversations, conversationContacts, load } = useMessageStore();
   // Contacts only add names/avatars; threads already carry the contact name,
@@ -75,7 +81,7 @@ export default function MessagesScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
-        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} />
+        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
       {isLoading ? (
         <LoadingState label="Loading messages…" />
@@ -91,22 +97,25 @@ export default function MessagesScreen() {
         <Animated.FlatList
           data={filtered}
           keyExtractor={(c) => c.id}
+          itemLayoutAnimation={listLayout}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
             <EmptyState
-              title={
-                tab === 'whatsapp' ? 'No WhatsApp messages' : tab === 'sms' ? 'No SMS messages' : 'No conversations'
-              }
+              title={tab === 'all' ? 'No conversations' : `No ${CHANNEL_LABEL[tab]} messages`}
               description={
                 search
                   ? 'No conversations match your search.'
-                  : 'WhatsApp and SMS conversations will appear here.'
+                  : tab === 'email'
+                    ? 'Emails from your contacts will appear here.'
+                    : 'WhatsApp, SMS and Email conversations will appear here.'
               }
             />
           }
           renderItem={({ item, index }) => (
-            <Animated.View entering={listEnter(index)}>
+            <Animated.View
+              entering={Date.parse(item.lastMessageAt) > openedAt ? newItemEnter() : listEnter(index)}
+            >
               <ConversationListItem
                 conversation={item}
                 contact={contactById.get(item.contactId)}

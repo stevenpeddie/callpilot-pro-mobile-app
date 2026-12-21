@@ -74,6 +74,20 @@ export function listEnter(index: number) {
     .reduceMotion(ReduceMotion.System);
 }
 
+/**
+ * A new alert / conversation that arrives while its list is open slides
+ * down into place (Go-Live pack NewItemIn). Reduce Motion: no movement.
+ */
+export function newItemEnter() {
+  if (Platform.OS === 'web') return undefined;
+  return new Keyframe({
+    0: { opacity: 0, transform: [{ translateY: -16 }] },
+    100: { opacity: 1, transform: [{ translateY: 0 }], easing: easeOut },
+  })
+    .duration(STANDARD_MS)
+    .reduceMotion(ReduceMotion.System);
+}
+
 /** A sent message slides up from the input and fades in. */
 export function sendEnter() {
   if (Platform.OS === 'web') return undefined;

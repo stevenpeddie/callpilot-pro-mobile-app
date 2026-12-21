@@ -26,8 +26,9 @@ import { useCommunications } from '../../hooks/useCommunications';
 import { messageService } from '../../services/messageService';
 import { useContact } from '../../hooks/useContacts';
 import { useMessageStore } from '../../store/messageStore';
-import { colors, radius, spacing } from '../../theme';
+import { CHANNEL_LABEL, colors, radius, spacing } from '../../theme';
 import { Message } from '../../types';
+import { parseConversationId } from '../../services/mappers';
 import { formatPhone } from '../../utils/formatPhone';
 import { formatDaySeparator } from '../../utils/formatTime';
 import { displayName } from '../../utils/messageMeta';
@@ -108,8 +109,9 @@ export default function ChatDetailsScreen() {
   }, []);
 
   // Legacy ids encode the channel; server threads give the latest channel.
-  const isWhatsApp = (conversation?.channel ?? id?.split('__')[1]) === 'whatsapp';
-  const channelLabel = isWhatsApp ? 'WhatsApp' : 'SMS';
+  const channel = conversation?.channel ?? parseConversationId(id ?? '').channel;
+  const isWhatsApp = channel === 'whatsapp';
+  const channelLabel = CHANNEL_LABEL[channel];
   // Never dial an identity:… thread key; only a real number.
   const callNumber = contact?.phone || conversation?.number || (isPhoneConversation ? contactKey : undefined);
   // Header: name, then channel and number (Fix list §4.1).

@@ -1,21 +1,22 @@
-import { Delete, Phone } from 'lucide-react-native';
-import React, { useMemo } from 'react';
+import { Delete } from 'lucide-react-native';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { DialButton, DialState } from '../components/calls/DialButton';
 import { DialPad } from '../components/calls/DialPad';
 import { StandaloneTabBar } from '../components/layout/BottomTabBar';
 import { ScreenContainer } from '../components/layout/ScreenContainer';
 import { ScreenHeader } from '../components/layout/ScreenHeader';
 import { AppText } from '../components/ui/AppText';
-import { PressableScale } from '../components/ui/motion';
-import { StatusBadge } from '../components/ui/StatusBadge';
+import { PulsingDot } from '../components/ui/motion';
 import { BUSINESS_NUMBER } from '../data/constants';
 import { useCommunications } from '../hooks/useCommunications';
 import { findContactByPhone, useContacts } from '../hooks/useContacts';
 import { useAuthStore } from '../store/authStore';
 import { useCallStore } from '../store/callStore';
-import { colors, fontFamily, spacing } from '../theme';
+import { ACCENT, colors, fontFamily, spacing } from '../theme';
 import { contactCategoryLabel } from '../types';
-import { formatPhone, isDiallable } from '../utils/formatPhone';
+import { formatUk, isDiallable } from '../utils/formatPhone';
+import { formatDuration } from '../utils/formatTime';
 import { lineStatusText } from '../utils/lineStatus';
 import { feedback } from '../services/feedback';
 import { ConnectionStatusBar } from '../components/calls/ConnectionStatusBar';
@@ -30,6 +31,9 @@ export default function KeypadScreen() {
   const clearDialedNumber = useCallStore((s) => s.clearDialedNumber);
   const voipStatus = useCallStore((s) => s.voipStatus);
   const voipDetail = useCallStore((s) => s.voipDetail);
+  const activeCall = useCallStore((s) => s.activeCall);
+  const callPhase = useCallStore((s) => s.callPhase);
+  const isLiveCall = useCallStore((s) => s.isLiveCall);
 
   // Plain-English status only; raw provider errors are never shown.
   const networkKind = useConnectionKind();
@@ -43,15 +47,53 @@ export default function KeypadScreen() {
     [contacts, dialedNumber],
   );
 
-  const canCall = isDiallable(dialedNumber);
+  // The number stays on the keypad while its call runs and clears once the
+  // call has ended; a call that failed to start keeps it for a retry.
+  const [dialledHere, setDialledHere] = useState(false);
+  const callFromKeypad = dialledHere ? activeCall : null;
+  useEffect(() => {
+    if (!dialledHere) return;
+    return useCallStore.subscribe((s) => {
+      if (s.activeCall) return;
+      setDialledHere(false);
+      if (s.lastEndedCall && Date.now() - s.lastEndedCall.endedAt < 2000) clearDialedNumber();
+    });
+  }, [dialledHere, clearDialedNumber]);
+
+  const connected = Boolean(callFromKeypad) && (!isLiveCall || callPhase === 'active' || callPhase === 'held');
+  const dialState: DialState = !callFromKeypad ? 'idle' : connected ? 'answered' : 'ringing';
+
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (!connected || !callFromKeypad) return;
+    const update = () => setElapsed(Math.floor((Date.now() - callFromKeypad.startedAt) / 1000));
+    update();
+    const t = setInterval(update, 1000);
+    return () => clearInterval(t);
+  }, [connected, callFromKeypad]);
+
+  const canCall = isDiallable(dialedNumber) && !activeCall;
 
   const handleCall = () => {
     if (!canCall) return;
-    const number = match ? match.phone : formatPhone(dialedNumber);
+    const number = match ? match.phone : dialedNumber;
     feedback.dial();
-    clearDialedNumber();
+    setDialledHere(true);
     startCall(number, match);
   };
+
+  const lineDot =
+    voipStatus === 'online' || voipStatus === 'unavailable'
+      ? ACCENT.mint
+      : voipStatus === 'connecting'
+        ? ACCENT.amber
+        : ACCENT.red;
+  const status =
+    dialState === 'answered'
+      ? { dot: ACCENT.mint, label: `Connected · ${formatDuration(Math.max(1, elapsed))}` }
+      : dialState === 'ringing'
+        ? { dot: ACCENT.aiBlue, label: 'Calling…' }
+        : { dot: lineDot, label: `Business Line · ${formatUk(businessNumber)}` };
 
   return (
     <ScreenContainer
@@ -62,57 +104,41 @@ export default function KeypadScreen() {
     >
       <View style={styles.body}>
         <ConnectionStatusBar />
-        <View style={styles.fromCard}>
-          <AppText variant="sectionTitle" style={styles.fromLabel}>
-            Call from
+        <View style={styles.display}>
+          <AppText style={styles.number} numberOfLines={1} adjustsFontSizeToFit>
+            {dialedNumber ? formatUk(dialedNumber) : ' '}
           </AppText>
-          <AppText style={styles.fromValue} numberOfLines={1}>
-            Business line · {formatPhone(businessNumber)}
+          <AppText variant="supporting" numberOfLines={1} style={styles.matchLine}>
+            {match
+              ? `${match.name} · ${contactCategoryLabel[match.category]}`
+              : dialedNumber
+                ? 'Not in ATS'
+                : 'Enter a number'}
           </AppText>
-          {lineIssue && networkKind !== 'offline' ? (
+          <View style={styles.statusPill} accessibilityLiveRegion="polite">
+            <PulsingDot color={status.dot} size={8} />
+            <AppText style={styles.statusText} numberOfLines={1}>
+              {status.label}
+            </AppText>
+          </View>
+          {lineIssue && networkKind !== 'offline' && dialState === 'idle' ? (
             <AppText variant="caption" style={styles.lineIssue}>
               {lineIssue}
             </AppText>
           ) : null}
         </View>
 
-        <View style={styles.display}>
-          <AppText style={styles.number} numberOfLines={1} adjustsFontSizeToFit>
-            {dialedNumber ? formatPhone(dialedNumber) : ' '}
-          </AppText>
-          <View style={styles.matchRow}>
-            {match ? (
-              <>
-                <StatusBadge label="In ATS" tone="info" />
-                <AppText variant="supporting" numberOfLines={1}>
-                  {match.name} · {contactCategoryLabel[match.category]}
-                </AppText>
-              </>
-            ) : (
-              <AppText variant="supporting" color={colors.textMuted}>
-                {dialedNumber ? 'Not in ATS' : 'Enter a number'}
-              </AppText>
-            )}
-          </View>
-        </View>
-
         <DialPad onDigit={appendDigit} onLongZero={() => appendDigit('+')} />
 
         <View style={styles.actions}>
           <View style={styles.side} />
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel="Call"
-            accessibilityState={{ disabled: !canCall }}
-            disabled={!canCall}
+          <DialButton
+            state={dialState}
+            disabled={dialState === 'idle' && !canCall}
             onPress={handleCall}
-            scaleTo={0.92}
-            style={styles.callButton}
-          >
-            <Phone size={28} color={colors.onAccent} fill={colors.onAccent} />
-          </PressableScale>
+          />
           <View style={styles.side}>
-            {dialedNumber.length > 0 ? (
+            {dialedNumber.length > 0 && dialState === 'idle' ? (
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Delete last digit"
@@ -137,26 +163,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.xl,
     gap: spacing.sm,
   },
-  fromCard: {
-    borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    marginTop: spacing.xs,
-  },
-  fromLabel: {
-    fontSize: 10.5,
-    lineHeight: 14,
-  },
-  fromValue: {
-    fontFamily: fontFamily.bold,
-    fontSize: 14,
-    lineHeight: 20,
-    marginTop: 2,
-  },
   lineIssue: {
-    marginTop: 4,
+    marginTop: spacing.xs,
   },
   display: {
     alignItems: 'center',
@@ -171,12 +179,24 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     minHeight: 38,
   },
-  matchRow: {
+  matchLine: {
+    marginTop: spacing.xs,
+  },
+  statusPill: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
-    marginTop: spacing.sm,
-    minHeight: 24,
+    marginTop: spacing.md,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  statusText: {
+    fontFamily: fontFamily.bold,
+    fontSize: 14,
+    lineHeight: 20,
   },
   actions: {
     flexDirection: 'row',
@@ -187,19 +207,6 @@ const styles = StyleSheet.create({
   side: {
     width: 88,
     alignItems: 'center',
-  },
-  callButton: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.mint,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: colors.mint,
-    shadowOpacity: 0.35,
-    shadowRadius: 12,
-    shadowOffset: { width: 0, height: 6 },
-    elevation: 6,
   },
   backspace: {
     padding: spacing.sm,

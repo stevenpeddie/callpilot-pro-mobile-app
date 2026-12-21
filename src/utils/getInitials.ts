@@ -1,8 +1,10 @@
 /**
- * "J. Smith" -> "JS", "A. Brown" -> "AB", "07700 900123" -> "#"
+ * "J. Smith" -> "JS", "A. Brown" -> "AB", "07700 900123" -> "#",
+ * "sarah.carter@firm.co.uk" -> "SC" (signed-in users with no name on file).
  */
 export function getInitials(name: string): string {
-  const cleaned = name.replace(/[–—-].*$/, '').trim();
+  const email = /^([^\s@]+)@[^\s@]+$/.exec(name.trim());
+  const cleaned = email ? email[1].replace(/[._+-]+/g, ' ') : name.replace(/[–—-].*$/, '').trim();
   const words = cleaned
     .split(/\s+/)
     .map((w) => w.replace(/[^A-Za-z]/g, ''))

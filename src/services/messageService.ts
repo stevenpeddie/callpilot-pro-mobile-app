@@ -8,9 +8,11 @@ import { SERVICE_MODE, mockDelay } from './config';
 import {
   ApiMessage,
   isPhoneConversationKey,
+  isUnknownEmailThread,
   mapConversationSummary,
   mapMessage,
   mapMobileMessage,
+  mapMobileMessages,
   MESSAGE_STATUS_PUBLIC,
   parseConversationId,
 } from './mappers';
@@ -102,8 +104,10 @@ async function getServerThreads(): Promise<Inbox> {
     const data: ConversationsPage = await mobileApi.conversations({ limit: 100, offset });
     unreadCount = data.unread_count ?? unreadCount;
     for (const t of data.results ?? []) {
+      // Email only from known contacts.
+      if (isUnknownEmailThread(t)) continue;
       threads.push(mapConversationSummary(t));
-      if (t.last_message) messages.push(mapMobileMessage(t.last_message, t.conversation_number));
+      if (t.last_message) messages.push(...mapMobileMessages(t.last_message, t.conversation_number));
     }
     offset = nextOffset(data.next, offset, data.results?.length ?? 0);
   }
@@ -154,7 +158,7 @@ const liveMessageService = {
     let offset: number | null = 0;
     for (let page = 0; offset !== null && page < 5; page += 1) {
       const data: ConversationPage = await mobileApi.conversation(conversationNumber, { limit: 100, offset });
-      all.push(...(data.results ?? []).map((m) => mapMobileMessage(m, conversationNumber)));
+      all.push(...(data.results ?? []).flatMap((m) => mapMobileMessages(m, conversationNumber)));
       offset = nextOffset(data.next, offset, data.results?.length ?? 0);
     }
     return all.sort((a, b) => a.timestamp.localeCompare(b.timestamp));

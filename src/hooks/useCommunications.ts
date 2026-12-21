@@ -39,8 +39,14 @@ export function useCommunications() {
           );
       };
 
-      beginCall({ phoneNumber, contact, channel })
-        .then(() => router.push('/active-call'))
+      const placing = beginCall({ phoneNumber, contact, channel });
+      // Phone calls open the call screen at once; it leaves by itself if
+      // the call fails. WhatsApp waits for Meta's permission check first.
+      if (channel === 'phone') router.push('/active-call');
+      placing
+        .then(() => {
+          if (channel !== 'phone') router.push('/active-call');
+        })
         .catch((error: unknown) => {
           if (error instanceof WhatsAppPermissionError) {
             Alert.alert(

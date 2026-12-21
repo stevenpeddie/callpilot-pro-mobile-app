@@ -1,55 +1,72 @@
 /**
- * Alerts (Fix list §6): plain-English titles, one coloured diamond per type,
- * no missed calls, duplicates merged.
+ * Alerts (Go-Live pack, server/alerts/alertPolicy.ts): client business only.
+ * Documents (an email arrives), hours (Timesheets), missed calls (Calls),
+ * Sales Agent / tender / LinkedIn / "activity updated" are never alerts.
+ * Pure helpers (no imports) so the rules are tested without React.
  */
 
-export type AlertTone = 'mint' | 'blue' | 'amber' | 'red';
-
 export type AlertType =
-  | 'documents-received'
-  | 'hours-captured'
-  | 'credit-approved'
-  | 'new-enquiry'
-  | 'pre-qualified'
-  | 'call-back-due'
-  | 'voicemail'
-  | 'certificate-expiring'
-  | 'ats-sync-failed'
-  | 'credit-declined'
-  | 'missed-call'
-  | 'ai-suggestion'
-  | 'other';
+  | 'new_order'
+  | 'new_booking'
+  | 'new_enquiry'
+  | 'tob_request'
+  | 'rates_quote_request'
+  | 'jobadder_save_failed';
 
-interface TypeInfo {
-  title: string;
-  tone: AlertTone;
-  test: RegExp;
-}
-
-/** Order matters: the first match wins. */
-const TYPES: [AlertType, TypeInfo][] = [
-  ['missed-call', { title: 'Missed call', tone: 'red', test: /missed[\s_-]*call|call[\s_-]*missed/i }],
-  ['credit-declined', { title: 'Credit limit declined', tone: 'red', test: /credit.*(declin|reject|refus)/i }],
-  ['credit-approved', { title: 'Credit limit approved', tone: 'mint', test: /credit.*(approv|accept|grant)/i }],
-  ['ats-sync-failed', { title: 'JobAdder failed', tone: 'red', test: /(jobadder|ats|crm|sync|write|fanout).*(fail|error|incomplete)|(fail|error).*(jobadder|ats|crm|sync)/i }],
-  ['hours-captured', { title: 'Hours captured', tone: 'mint', test: /hours?[\s_-]*(captured|logged|received)|timesheet/i }],
-  ['documents-received', { title: 'Documents received', tone: 'mint', test: /document|docs?[\s_-]*received|upload/i }],
-  ['pre-qualified', { title: 'Pre-Qualified', tone: 'blue', test: /pre[\s_-]*qualif/i }],
-  ['new-enquiry', { title: 'New enquiry', tone: 'blue', test: /enquir|inquir|lead|new[\s_-]*(client|order)|client[\s_-]*order/i }],
-  ['call-back-due', { title: 'Call back due', tone: 'blue', test: /call[\s_-]*back/i }],
-  ['voicemail', { title: 'Voicemail', tone: 'amber', test: /voicemail|voice[\s_-]*mail/i }],
-  ['certificate-expiring', { title: 'Certificate expiring', tone: 'amber', test: /expir|certificate|licen[cs]e/i }],
-  ['ai-suggestion', { title: 'Action to approve', tone: 'blue', test: /voice|decision|suggest|command/i }],
+export const ALERT_TYPES: AlertType[] = [
+  'new_order',
+  'new_booking',
+  'new_enquiry',
+  'tob_request',
+  'rates_quote_request',
+  'jobadder_save_failed',
 ];
 
-export function alertTypeOf(kind: string, title = ''): AlertType {
-  const text = `${kind} ${title}`;
-  for (const [type, info] of TYPES) if (info.test.test(text)) return type;
-  return 'other';
-}
+/** Always on; In App / Phone cannot be switched off. */
+export const LOCKED_ALERT_TYPES: AlertType[] = ['jobadder_save_failed'];
 
-export function alertTone(type: AlertType): AlertTone {
-  return TYPES.find(([t]) => t === type)?.[1].tone ?? 'blue';
+/** Diamond colour: a key of the theme's ACCENT map. */
+export type AlertAccent = 'mint' | 'aiBlue' | 'amber' | 'red';
+
+export const ALERT_STYLE: Record<AlertType, { accent: AlertAccent; title: string; settingsTitle: string }> = {
+  new_order: { accent: 'mint', title: 'New Order', settingsTitle: 'New Order' },
+  new_booking: { accent: 'mint', title: 'New Booking', settingsTitle: 'New Booking' },
+  new_enquiry: { accent: 'aiBlue', title: 'New Enquiry', settingsTitle: 'New Enquiry' },
+  tob_request: { accent: 'aiBlue', title: 'Terms Of Business', settingsTitle: 'Terms Of Business Request' },
+  rates_quote_request: { accent: 'amber', title: 'Rates Quote', settingsTitle: 'Rates Quote Request' },
+  jobadder_save_failed: { accent: 'red', title: 'Not Saved To CRM / ATS', settingsTitle: 'Not Saved To CRM / ATS' },
+};
+
+/**
+ * Server kinds/titles that are not alerts in the app, even when the server
+ * still sends them (older backend): dropped client-side.
+ */
+const NOT_AN_ALERT =
+  /missed|voicemail|voice[\s_-]*mail|call[\s_-]*back|callback|hours?[\s_-]*(captured|logged|received)|timesheet|document|docs?[\s_-]*received|upload|sales[\s_-]*agent|tender|linkedin|activity[\s_-]*updated|observ|screening|pre[\s_-]*qualif|credit|certificate|expir|suggest|decision|command/i;
+
+/** Order matters: the first match wins. */
+const TYPES: [AlertType, RegExp][] = [
+  ['jobadder_save_failed', /jobadder[\s_-]*save[\s_-]*failed|not[\s_-]*saved|(jobadder|ats|crm|sync|write|fanout|save).*(fail|error|incomplete)|(fail|error).*(jobadder|ats|crm|sync)/i],
+  ['tob_request', /terms[\s_-]*of[\s_-]*business|\btob\b|terms[\s_-]*request/i],
+  ['rates_quote_request', /rates?[\s_-]*(quote|request)|quote[\s_-]*request|price[\s_-]*request/i],
+  ['new_booking', /booking|booked|shift[\s_-]*request/i],
+  ['new_order', /\border\b|new[\s_-]*(job|vacancy)|job[\s_-]*(order|created|saved)|vacancy/i],
+  ['new_enquiry', /enquir|inquir|\blead\b|new[\s_-]*client/i],
+];
+
+/**
+ * The pack alert type for a server alert, or null when it is not one of
+ * the six alerts (then it is not shown). "Not saved" is checked first so a
+ * failed document save still reaches the user.
+ */
+export function alertTypeOf(kind: string, title = ''): AlertType | null {
+  const exact = kind.trim().toLowerCase() as AlertType;
+  if (ALERT_TYPES.includes(exact)) return exact;
+  const text = `${kind} ${title}`;
+  if (TYPES[0][1].test(text)) return 'jobadder_save_failed';
+  if (NOT_AN_ALERT.test(text)) return null;
+  for (const [type, test] of TYPES) if (test.test(text)) return type;
+  return null;
 }
 
 /**
@@ -65,26 +82,30 @@ export function looksLikeSystemText(text?: string | null): boolean {
   );
 }
 
-/** The bold title for the row: plain English for known types. */
-export function alertTitle(type: AlertType, rawTitle: string): string {
-  const known = TYPES.find(([t]) => t === type)?.[1].title;
-  if (known && type !== 'ai-suggestion') return known;
-  if (!rawTitle || looksLikeSystemText(rawTitle)) return known ?? 'Update';
-  return rawTitle.trim();
+/**
+ * The company / person part of a server title such as
+ * "New Order · Northfield Quarries", "New booking - Lothian Groundworks"
+ * or "Rates quote request from Dunedin Civils".
+ */
+export function alertNameFromTitle(rawTitle?: string | null): string | undefined {
+  const title = rawTitle?.trim();
+  if (!title || looksLikeSystemText(title)) return undefined;
+  const match = /\s(?:·|-|–|—|:|from|for)\s+(.+)$/i.exec(title);
+  return match?.[1].trim() || undefined;
 }
 
 /** Safe detail text: system messages are replaced with plain English. */
 export function alertDetail(type: AlertType, rawBody: string): string {
   if (!rawBody?.trim()) return '';
-  if (!looksLikeSystemText(rawBody)) return rawBody.trim();
-  if (type === 'ats-sync-failed') return 'This update could not be saved to your CRM / ATS. CallPilot will try again.';
-  return 'Open to see the details.';
+  const body = rawBody.trim().replace(/\s+/g, ' ');
+  if (!looksLikeSystemText(body)) return body;
+  if (type === 'jobadder_save_failed') return 'Could not be saved to your CRM / ATS';
+  return '';
 }
 
 export interface MergeableAlert {
   id: string;
   type: AlertType;
-  title: string;
   name?: string;
   relatedContactId?: string;
   timestamp: string;
@@ -94,19 +115,17 @@ export interface MergeableAlert {
 }
 
 /**
- * Drops missed calls (they are on the Calls list) and merges duplicates —
- * same type and same person on the same day — keeping the newest.
- * A merged row is unread if any of its duplicates is unread.
+ * Merges duplicates — same type and same record within 10 minutes (pack
+ * dedupeKey) — keeping the newest. A merged row is unread if any of its
+ * duplicates is unread.
  */
 export function tidyAlerts<T extends MergeableAlert>(alerts: T[]): T[] {
-  const sorted = [...alerts]
-    .filter((a) => a.type !== 'missed-call')
-    .sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+  const sorted = [...alerts].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
   const byKey = new Map<string, T>();
   for (const alert of sorted) {
-    const who = alert.relatedContactId ?? alert.name ?? '';
-    const day = alert.timestamp.slice(0, 10);
-    const key = `${alert.type}|${alert.type === 'other' || alert.type === 'ai-suggestion' ? alert.title : ''}|${who}|${day}`;
+    const who = alert.relatedContactId ?? alert.name ?? alert.id;
+    const slot = Math.floor(Date.parse(alert.timestamp) / 600000);
+    const key = `${alert.type}|${who}|${slot}`;
     const existing = byKey.get(key);
     if (!existing) {
       byKey.set(key, { ...alert, mergedIds: [alert.id] });

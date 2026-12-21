@@ -1,62 +1,52 @@
+import { Phone } from 'lucide-react-native';
 import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
-import { Contact, contactCategoryLabel } from '../../types';
-import { colors } from '../../theme';
+import { StyleSheet, View } from 'react-native';
+import { feedback } from '../../services/feedback';
+import { ACCENT, colors, layout } from '../../theme';
+import type { DisplayContact } from '../../utils/contactDisplay';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
-import { StatusBadge, StatusTone } from '../ui/StatusBadge';
+import { PressableScale } from '../ui/motion';
 
 interface ContactListItemProps {
-  contact: Contact;
+  row: DisplayContact;
   onPress: () => void;
-  /** Kept for call sites; calling/messaging lives on the contact record. */
-  onCall?: () => void;
-  onMessage?: () => void;
+  onCall: () => void;
 }
 
-/** Colour meaning from the UI kit: mint done, amber waiting, red missing, blue progress. */
-export function atsStatusTone(status: string): StatusTone {
-  const s = status.toLowerCase();
-  if (/(unsuccess|missing|reject|declin|fail|lost|inactive)/.test(s)) return 'error';
-  if (/(request|waiting|pending|chas|await)/.test(s)) return 'warning';
-  if (/(submit|interview|offer|progress|shortlist|passed screening)/.test(s)) return 'info';
-  if (/pre-?qualified/.test(s)) return 'success';
-  if (/(received|active|placed|complete|verified|approved|working)/.test(s)) return 'success';
-  return 'neutral';
-}
-
-/** UI kit contact row: avatar, name, category line and ATS status chip. */
-export function ContactListItem({ contact, onPress }: ContactListItemProps) {
-  const subtitleParts = [contactCategoryLabel[contact.category]];
-  if (contact.category === 'candidate' && contact.jobTitle) subtitleParts.push(contact.jobTitle);
-  else if (contact.company) subtitleParts.push(contact.company);
-
+/** Contacts row (58 pt): one avatar, clean name, "Client · Company", AI Blue call button. */
+export function ContactListItem({ row, onPress, onCall }: ContactListItemProps) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Open record for ${contact.name}`}
-      onPress={onPress}
-      style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-    >
-      <Avatar name={contact.name} size={44} />
-      <View style={styles.texts}>
-        <AppText variant="cardTitle" numberOfLines={1}>
-          {contact.name}
-        </AppText>
-        <AppText variant="supporting" numberOfLines={1}>
-          {subtitleParts.join(' · ')}
-        </AppText>
-      </View>
-      {contact.warning ? (
-        <View style={styles.status}>
-          <StatusBadge label="Do Not Contact" tone="error" />
+    <View style={styles.row}>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`Open record for ${row.name}`}
+        onPress={onPress}
+        scaleTo={0.98}
+        style={styles.main}
+      >
+        <Avatar name={row.name} initials={row.initials} size={layout.avatar} />
+        <View style={styles.texts}>
+          <AppText variant="cardTitle" numberOfLines={1}>
+            {row.name}
+          </AppText>
+          <AppText variant="supporting" numberOfLines={1}>
+            {row.subtitle}
+          </AppText>
         </View>
-      ) : contact.atsStatus ? (
-        <View style={styles.status}>
-          <StatusBadge label={contact.atsStatus} tone={atsStatusTone(contact.atsStatus)} />
-        </View>
-      ) : null}
-    </Pressable>
+      </PressableScale>
+      <PressableScale
+        accessibilityRole="button"
+        accessibilityLabel={`Call ${row.name}`}
+        onPressIn={() => feedback.refreshed()}
+        onPress={onCall}
+        scaleTo={0.95}
+        hitSlop={8}
+        style={styles.call}
+      >
+        <Phone size={17} color={colors.onAccent} fill={colors.onAccent} />
+      </PressableScale>
+    </View>
   );
 }
 
@@ -64,20 +54,30 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    backgroundColor: colors.white,
+    height: layout.row,
+    paddingHorizontal: layout.pad,
+    gap: layout.avatarGap,
+    backgroundColor: colors.background,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
-  pressed: {
-    opacity: 0.6,
+  main: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: layout.avatarGap,
   },
   texts: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
   },
-  status: {
-    maxWidth: '46%',
+  call: {
+    width: layout.callBtn,
+    height: layout.callBtn,
+    borderRadius: layout.callBtn / 2,
+    backgroundColor: ACCENT.aiBlue,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -1,4 +1,4 @@
-export type MessageChannel = 'whatsapp' | 'sms';
+export type MessageChannel = 'whatsapp' | 'sms' | 'email';
 
 export type MessageType = 'text' | 'image' | 'file' | 'system';
 
@@ -62,6 +62,6 @@ export interface Conversation {
   contactKind?: string;
   /** Server-backed thread (mobile API): one thread per number, all channels. */
   serverThread?: boolean;
-  /** Channels used in this thread (server threads mix WhatsApp and SMS). */
+  /** Channels used in this thread (server threads mix WhatsApp, SMS and Email). */
   channels?: MessageChannel[];
 }

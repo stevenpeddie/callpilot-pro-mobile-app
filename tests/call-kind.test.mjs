@@ -27,7 +27,7 @@ test('details are one line: type, contact type, duration', () => {
   const call = { kind: 'received', direction: 'incoming', durationSeconds: 245 };
   assert.equal(callDetailLine(call, 'Candidate'), 'Received · Candidate · 4:05');
   assert.equal(callDetailLine({ ...call, kind: 'missed' }, 'Candidate'), 'Missed · Candidate');
-  assert.equal(callDetailLine({ ...call, kind: 'no_answer' }, 'Candidate'), 'No Answer · Candidate');
+  assert.equal(callDetailLine({ ...call, kind: 'no_answer' }, 'Candidate'), 'No answer · Candidate');
   assert.equal(callDetailLine({ ...call, kind: 'voicemail', durationSeconds: 38 }, 'Client'), 'Voicemail · Client · 0:38');
   assert.equal(callDetailLine({ ...call, kind: 'outgoing', durationSeconds: 134 }), 'Outgoing · 2:14');
 });

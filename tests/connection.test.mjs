@@ -1,14 +1,19 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  CONNECTION_TEXT, QualityWarning, connectionKindOf, packetLossPercent, readQuality, shouldReconnect,
+  OFFLINE_TEXT, QualityWarning, connectionKindOf, packetLossPercent, readQuality, shouldReconnect,
+  showConnectionStrip,
 } from '../src/utils/connection.ts';
 
-test('status strip wording matches design 22', () => {
-  assert.equal(CONNECTION_TEXT.wifi.title, 'Wi-Fi Connected');
-  assert.equal(CONNECTION_TEXT.mobileData.subtitle, '4G / 5G calling available');
-  assert.equal(CONNECTION_TEXT.offline.subtitle, 'Reconnecting automatically');
-  assert.equal(CONNECTION_TEXT.offline.tag, 'Offline');
+test('status strip shows only when offline, with the design 22 wording', () => {
+  assert.equal(OFFLINE_TEXT.title, 'No Internet Connection');
+  assert.equal(OFFLINE_TEXT.subtitle, 'Reconnecting automatically');
+  assert.equal(OFFLINE_TEXT.tag, 'Offline');
+  assert.ok(showConnectionStrip('offline'));
+  assert.ok(!showConnectionStrip('wifi'));
+  assert.ok(!showConnectionStrip('mobileData'));
+  assert.ok(!showConnectionStrip('wired'));
+  assert.ok(!showConnectionStrip(null));
 });
 
 test('network type maps to the strip', () => {

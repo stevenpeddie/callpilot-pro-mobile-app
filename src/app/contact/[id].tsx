@@ -1,14 +1,12 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Mail, MessageCircle, MessageSquare, Phone, Star } from 'lucide-react-native';
+import { Pencil, Star } from 'lucide-react-native';
 import React, { useState } from 'react';
-import { Alert, StyleSheet, View } from 'react-native';
+import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { rise } from '../../components/ui/motion';
-import { ActivityListItem } from '../../components/contacts/ActivityListItem';
-import { ATSStatusCard } from '../../components/contacts/ATSStatusCard';
-import { ContactActionButton } from '../../components/contacts/ContactActionButton';
-import { DocumentListItem } from '../../components/contacts/DocumentListItem';
+import { ChangeNumberSheet } from '../../components/contacts/ChangeNumberSheet';
+import { DocumentRow } from '../../components/contacts/DocumentRow';
+import { RecordActions } from '../../components/contacts/RecordActions';
 import { StandaloneTabBar } from '../../components/layout/BottomTabBar';
 import { DetailHeader } from '../../components/layout/DetailHeader';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
@@ -21,11 +19,22 @@ import { Divider } from '../../components/ui/Divider';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { IconButton } from '../../components/ui/IconButton';
 import { LoadingState } from '../../components/ui/LoadingState';
+import { PressableScale, rise } from '../../components/ui/motion';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { useCommunications } from '../../hooks/useCommunications';
+import { openPrivateFile } from '../../services/attachments';
 import { contactService } from '../../services/contactService';
-import { colors, spacing } from '../../theme';
-import { atsDocumentStatusLabel, contactCategoryLabel } from '../../types';
+import { feedback } from '../../services/feedback';
+import { ACCENT, colors, fontFamily, layout, radius, spacing } from '../../theme';
+import { ATSDocument } from '../../types';
+import {
+  cleanName,
+  contactSubtitle,
+  initials,
+  isNumberChangeOpen,
+  numberChangeText,
+} from '../../utils/contactDisplay';
+import { formatPhone } from '../../utils/formatPhone';
 
 export default function ContactRecordScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -35,18 +44,22 @@ export default function ContactRecordScreen() {
   // Optimistic favourite state; null = follow the loaded record.
   const [favouriteOverride, setFavouriteOverride] = useState<boolean | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // Number saved from the Change Number sheet (or restored by Undo) until the record reloads.
+  const [phoneOverride, setPhoneOverride] = useState<string | null>(null);
+  const [changingNumber, setChangingNumber] = useState(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [undoFailed, setUndoFailed] = useState(false);
+  const [openingDocId, setOpeningDocId] = useState<string | null>(null);
 
-  // One request returns the contact plus its ATS documents and activity.
+  // One request returns the contact plus its ATS documents.
   const { data: record, isLoading: recordLoading } = useQuery({
     queryKey: ['contact-record', id],
     queryFn: () => contactService.getContactRecord(id ?? ''),
     enabled: Boolean(id),
   });
-  const contact = record?.contact;
+  const loaded = record?.contact;
   const documents = record?.documents;
-  const activity = record?.activity;
-  const docsLoading = recordLoading;
-  const activityLoading = recordLoading;
 
   if (recordLoading) {
     return (
@@ -56,7 +69,7 @@ export default function ContactRecordScreen() {
     );
   }
 
-  if (!contact) {
+  if (!loaded) {
     return (
       <ScreenContainer header={<DetailHeader title="Record" />} footer={<StandaloneTabBar activeName="contacts" />}>
         <EmptyState
@@ -68,6 +81,18 @@ export default function ContactRecordScreen() {
       </ScreenContainer>
     );
   }
+
+  const contact = phoneOverride ? { ...loaded, phone: phoneOverride } : loaded;
+  const name = cleanName(contact.name) || contact.name;
+  const shownNumber = contact.phone ? formatPhone(contact.phone) : '';
+  const numberChange = contact.numberChange;
+  const showBanner = !bannerDismissed && isNumberChangeOpen(numberChange);
+
+  const refreshContact = () => {
+    void queryClient.invalidateQueries({ queryKey: ['contacts'] });
+    void queryClient.invalidateQueries({ queryKey: ['contact', contact.id] });
+    void queryClient.invalidateQueries({ queryKey: ['contact-record', contact.id] });
+  };
 
   const isFavourite = favouriteOverride ?? contact.isFavourite;
   const toggleFavourite = () => {
@@ -90,13 +115,52 @@ export default function ContactRecordScreen() {
       .catch(() => Alert.alert('Delete contact', 'Could not delete this contact.'));
   };
 
-  const subtitleParts = [contactCategoryLabel[contact.category]];
-  if (contact.jobTitle) subtitleParts.push(contact.jobTitle);
-  if (contact.category === 'candidate' && contact.location) {
-    subtitleParts.push(contact.location);
-  } else if (contact.company) {
-    subtitleParts.push(contact.company);
-  }
+  const saveNumber = async (mobile: string, keepOld: boolean) => {
+    const saved = await contactService.changeNumber(contact.id, mobile, keepOld);
+    setPhoneOverride(saved.phone || mobile);
+    setBannerDismissed(true);
+    feedback.success();
+    refreshContact();
+  };
+
+  const undoNumberChange = () => {
+    if (!numberChange || undoing) return;
+    setUndoing(true);
+    setUndoFailed(false);
+    void contactService
+      .undoNumberChange(contact.id, numberChange.id)
+      .then(() => {
+        if (numberChange.previousNumber) setPhoneOverride(numberChange.previousNumber);
+        setBannerDismissed(true);
+        feedback.success();
+        refreshContact();
+      })
+      .catch(() => {
+        setUndoFailed(true);
+        feedback.error();
+      })
+      .finally(() => setUndoing(false));
+  };
+
+  const openDocument = (document: ATSDocument) => {
+    if (!document.downloadUrl) {
+      Alert.alert(document.name, 'This document can only be opened in the CRM / ATS.');
+      return;
+    }
+    setOpeningDocId(document.id);
+    openPrivateFile(document.downloadUrl, document.filename ?? document.name)
+      .catch((error: unknown) =>
+        Alert.alert(document.name, error instanceof Error ? error.message : 'The file could not be opened.'),
+      )
+      .finally(() => setOpeningDocId(null));
+  };
+
+  const openInAts = () => {
+    if (!contact.atsUrl) return;
+    void Linking.openURL(contact.atsUrl).catch(() =>
+      Alert.alert('Open In CRM / ATS', 'The CRM / ATS link could not be opened.'),
+    );
+  };
 
   const header = (
     <DetailHeader
@@ -118,38 +182,62 @@ export default function ContactRecordScreen() {
       }
     >
       <View style={styles.identity}>
-        <Avatar name={contact.name} size={72} />
+        <Avatar name={name} initials={initials(name)} size={layout.recordAvatar} />
         <View style={styles.identityTexts}>
           <AppText variant="screenTitle" color={colors.headerText} align="center" style={styles.name}>
-            {contact.name}
+            {name}
           </AppText>
           <AppText variant="supporting" color={colors.headerTextSecondary} align="center" numberOfLines={2}>
-            {subtitleParts.join(' · ')}
+            {contactSubtitle(contact)}
           </AppText>
         </View>
+        <View style={styles.numberRow}>
+          {shownNumber ? (
+            <AppText style={styles.number} color={colors.headerText} selectable>
+              {shownNumber}
+            </AppText>
+          ) : null}
+          <PressableScale
+            accessibilityRole="button"
+            accessibilityLabel={shownNumber ? `Change number ${shownNumber}` : 'Add a number'}
+            onPressIn={() => feedback.refreshed()}
+            onPress={() => setChangingNumber(true)}
+            scaleTo={0.95}
+            hitSlop={6}
+            style={styles.changeButton}
+          >
+            <Pencil size={14} color={colors.headerText} />
+            <AppText style={styles.changeLabel} color={colors.headerText}>
+              {shownNumber ? 'Change' : 'Add number'}
+            </AppText>
+          </PressableScale>
+        </View>
       </View>
-      <View style={styles.actionsRow}>
-        <ContactActionButton
-          icon={<Phone size={20} color={colors.secondary} />}
-          label="Call"
-          onPress={() => startCall(contact.phone, contact)}
-        />
-        <ContactActionButton
-          icon={<MessageCircle size={20} color={colors.secondary} />}
-          label="WhatsApp"
-          onPress={() => openConversation(contact, 'whatsapp')}
-        />
-        <ContactActionButton
-          icon={<MessageSquare size={20} color={colors.secondary} />}
-          label="SMS"
-          onPress={() => openConversation(contact, 'sms')}
-        />
-        <ContactActionButton
-          icon={<Mail size={20} color={colors.secondary} />}
-          label="Email"
-          onPress={() => void composeEmail(contact)}
-        />
-      </View>
+      {showBanner && numberChange ? (
+        <Animated.View entering={rise(0, 240)} style={styles.banner}>
+          <View style={styles.bannerDot} />
+          <AppText variant="supporting" style={styles.bannerText}>
+            {undoFailed
+              ? 'Not undone in the CRM / ATS. Try again.'
+              : `${numberChangeText(numberChange.source, numberChange.changedAt)} · saved to CRM / ATS`}
+          </AppText>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Undo number change"
+            onPress={undoNumberChange}
+            disabled={undoing}
+            hitSlop={8}
+          >
+            <AppText style={styles.undo}>{undoing ? 'Undoing…' : 'Undo'}</AppText>
+          </Pressable>
+        </Animated.View>
+      ) : null}
+      <RecordActions
+        onCall={() => startCall(contact.phone, contact)}
+        onWhatsApp={() => openConversation(contact, 'whatsapp')}
+        onSms={() => openConversation(contact, 'sms')}
+        onEmail={() => void composeEmail(contact)}
+      />
     </DetailHeader>
   );
 
@@ -159,83 +247,42 @@ export default function ContactRecordScreen() {
       footer={<StandaloneTabBar activeName="contacts" />}
       scrollable
     >
-      {contact.atsStatus ? (
-        <Animated.View entering={rise(30)}>
-          <SectionHeader title="ATS status" />
-          <ATSStatusCard
-            status={contact.atsStatus}
-            detail={contact.atsStatusDetail}
-            tone={contact.atsStatusDetail?.startsWith('Waiting') ? 'warning' : 'success'}
-          />
-        </Animated.View>
-      ) : null}
-
-      <Animated.View entering={rise(75)}>
-      <SectionHeader title="Documents" />
-      {docsLoading ? (
-        <LoadingState label="Loading documents…" />
-      ) : documents && documents.length > 0 ? (
-        <Card padded={false}>
-          <AppText variant="bodyMedium" style={styles.documentsCaption}>
-            Saved to the ATS record
-          </AppText>
-          <Divider />
-          <View style={styles.documents}>
+      <Animated.View entering={rise()}>
+        <SectionHeader title="Documents" />
+        {documents && documents.length > 0 ? (
+          <Card padded={false}>
             {documents.map((document, index) => (
               <View key={document.id}>
                 {index > 0 ? <Divider /> : null}
-                <DocumentListItem
+                <DocumentRow
                   document={document}
-                  onPress={() =>
-                    Alert.alert(
-                      document.name,
-                      `Status: ${atsDocumentStatusLabel[document.status]}\n\nStored on the ATS record.`,
-                    )
-                  }
+                  opening={openingDocId === document.id}
+                  onPress={() => openDocument(document)}
                 />
               </View>
             ))}
-          </View>
-        </Card>
-      ) : (
-        <Card>
-          <AppText variant="supporting" color={colors.textSecondary}>
-            No documents on this record yet.
-          </AppText>
-        </Card>
-      )}
-      </Animated.View>
+          </Card>
+        ) : (
+          <Card>
+            <AppText variant="supporting" color={colors.textSecondary}>
+              No documents on this record yet.
+            </AppText>
+          </Card>
+        )}
 
-      <Animated.View entering={rise(120)}>
-      <SectionHeader title="Activity" />
-      {activityLoading ? (
-        <LoadingState label="Loading activity…" />
-      ) : activity && activity.length > 0 ? (
-        activity.map((item) => (
-          <ActivityListItem
-            key={item.id}
-            activity={item}
-            onPress={
-              item.relatedConversationId
-                ? () =>
-                    router.push({
-                      pathname: '/chat/[id]',
-                      params: { id: item.relatedConversationId as string },
-                    })
-                : () => Alert.alert(item.title, item.detail)
-            }
-          />
-        ))
-      ) : (
-        <Card>
-          <AppText variant="supporting" color={colors.textSecondary}>
-            No activity recorded yet.
-          </AppText>
-        </Card>
-      )}
-      </Animated.View>
+        {contact.atsUrl ? (
+          <PressableScale
+            accessibilityRole="link"
+            accessibilityLabel="Open In CRM / ATS"
+            onPressIn={() => feedback.refreshed()}
+            onPress={openInAts}
+            scaleTo={0.95}
+            style={styles.atsButton}
+          >
+            <AppText style={styles.atsLabel}>Open In CRM / ATS</AppText>
+          </PressableScale>
+        ) : null}
 
-      <Animated.View entering={rise(160)}>
         <View style={styles.deleteWrap}>
           <AppButton
             label="Delete contact"
@@ -246,10 +293,18 @@ export default function ContactRecordScreen() {
         </View>
       </Animated.View>
 
+      <ChangeNumberSheet
+        visible={changingNumber}
+        name={name}
+        current={shownNumber}
+        onClose={() => setChangingNumber(false)}
+        onSave={saveNumber}
+      />
+
       <ConfirmationModal
         visible={confirmingDelete}
         title="Delete contact?"
-        message={`${contact.name} will be removed from your CallPilot contact cache. The next ATS sync can bring them back.`}
+        message={`${name} will be removed from your CallPilot contact cache. The next ATS sync can bring them back.`}
         confirmLabel="Delete"
         onConfirm={deleteContact}
         onCancel={() => setConfirmingDelete(false)}
@@ -272,17 +327,69 @@ const styles = StyleSheet.create({
     fontSize: 23,
     lineHeight: 28,
   },
-  actionsRow: {
+  numberRow: {
     flexDirection: 'row',
-    gap: spacing.sm,
-    marginTop: spacing.xl,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: spacing.md,
   },
-  documentsCaption: {
+  number: {
+    fontFamily: fontFamily.extrabold,
+    fontSize: 18,
+    lineHeight: 24,
+  },
+  changeButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 30,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+  },
+  changeLabel: {
+    fontFamily: fontFamily.bold,
+    fontSize: 13,
+  },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.lg,
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.md,
+    borderRadius: radius.md,
+    backgroundColor: colors.lightGrey,
   },
-  documents: {
-    paddingHorizontal: spacing.lg,
+  bannerDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: ACCENT.mint,
+  },
+  bannerText: {
+    flex: 1,
+  },
+  undo: {
+    fontFamily: fontFamily.bold,
+    fontSize: 14,
+    textDecorationLine: 'underline',
+  },
+  atsButton: {
+    alignSelf: 'center',
+    marginTop: spacing.lg,
+    height: 40,
+    paddingHorizontal: spacing.xl,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  atsLabel: {
+    fontFamily: fontFamily.bold,
+    fontSize: 14,
   },
   deleteWrap: {
     marginTop: spacing.xl,

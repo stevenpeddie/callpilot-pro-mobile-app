@@ -6,12 +6,16 @@
 export type ConnectionKind = 'wifi' | 'mobileData' | 'wired' | 'offline';
 
 /** Wording is fixed by the design: do not change it. */
-export const CONNECTION_TEXT: Record<ConnectionKind, { title: string; subtitle: string; tag: 'Online' | 'Offline' }> = {
-  wifi: { title: 'Wi-Fi Connected', subtitle: 'Ready to make and receive calls', tag: 'Online' },
-  mobileData: { title: 'Mobile Data Connected', subtitle: '4G / 5G calling available', tag: 'Online' },
-  wired: { title: 'Ethernet Connected', subtitle: 'Ready to make and receive calls', tag: 'Online' },
-  offline: { title: 'No Internet Connection', subtitle: 'Reconnecting automatically', tag: 'Offline' },
-};
+export const OFFLINE_TEXT = {
+  title: 'No Internet Connection',
+  subtitle: 'Reconnecting automatically',
+  tag: 'Offline',
+} as const;
+
+/** Go-Live 1: the strip is hidden while online and only appears when offline. */
+export function showConnectionStrip(kind: ConnectionKind | null): boolean {
+  return kind === 'offline';
+}
 
 /** Maps a NetInfo state to the strip. Unknown but connected counts as Wi-Fi. */
 export function connectionKindOf(state: {

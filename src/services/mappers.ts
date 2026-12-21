@@ -8,7 +8,8 @@ import {
   documentTypeLabel,
   mentionsHours,
 } from '../utils/messageMeta';
-import { alertDetail, alertTitle, alertTypeOf } from '../utils/alertMeta';
+import { alertDetail, alertNameFromTitle, alertTypeOf } from '../utils/alertMeta';
+import { companyName } from '../utils/contactDisplay';
 import {
   ATSActivity,
   ATSDocument,
@@ -35,7 +36,8 @@ export interface ApiContact {
   status?: string;
   favourite?: boolean;
   skills?: string[];
-  metadata?: { source?: string; company?: string; company_phone?: string; office_phone?: string };
+  /** JobAdder client contacts carry `company` as an object. */
+  metadata?: { source?: string; company?: string | { name?: string } | null; company_phone?: string; office_phone?: string };
   mobile?: string | null;
   office_phone?: string | null;
   company_phone?: string | null;
@@ -49,6 +51,14 @@ export interface ApiContact {
   warning?: string;
   documents?: ApiDocument[];
   activity?: ApiActivity[];
+  /** Latest automatic number change (Go-Live pack S5), when the server sends one. */
+  number_change?: {
+    uid?: string;
+    source?: string;
+    changed_at?: string;
+    old_mobile?: string | null;
+    undo_until?: string | null;
+  } | null;
 }
 
 export interface ApiDocument {
@@ -59,6 +69,10 @@ export interface ApiDocument {
   status: string;
   received_at?: string;
   created_at?: string;
+  expiry_date?: string | null;
+  /** whatsapp, sms, email or upload, when the server sends it. */
+  channel?: string | null;
+  download_url?: string | null;
 }
 
 export interface ApiActivity {
@@ -196,14 +210,23 @@ export function mapContact(api: ApiContact): Contact {
     phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone, api.metadata?.office_phone, api.metadata?.company_phone),
     email: api.email || undefined,
     category: toCategory(api.kind, api.is_internal || api.is_staff),
-    company: api.metadata?.company,
-    jobTitle: api.skills?.[0],
+    company: companyName(api.metadata?.company) || undefined,
+    jobTitle: typeof api.skills?.[0] === 'string' ? api.skills[0] : undefined,
     isFavourite: Boolean(api.favourite),
     atsId: api.ats_id || undefined,
     atsStatus: atsStatusLabel(api.status),
     lastContact: api.created_at ? toIso(api.created_at) : undefined,
     warning: api.warning || undefined,
     atsUrl: api.ats_url || undefined,
+    numberChange: api.number_change?.changed_at
+      ? {
+          id: api.number_change.uid,
+          source: api.number_change.source ?? '',
+          changedAt: toIso(api.number_change.changed_at),
+          previousNumber: api.number_change.old_mobile || undefined,
+          undoUntil: api.number_change.undo_until ? toIso(api.number_change.undo_until) : undefined,
+        }
+      : undefined,
   };
 }
 
@@ -240,7 +263,7 @@ export function mapOrgContact(api: ApiOrgContact): Contact {
     phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone),
     email: api.email || undefined,
     category: toCategory(api.origin ?? (api.candidate_id ? 'candidate' : 'contact'), api.is_internal),
-    company: api.company_name || undefined,
+    company: companyName(api.company_name) || undefined,
     isFavourite: false,
     atsId: api.candidate_id || api.external_id || undefined,
     atsStatus: atsStatusLabel(api.status),
@@ -262,13 +285,27 @@ function humanize(value: string): string {
   return cleaned ? cleaned[0].toUpperCase() + cleaned.slice(1) : value;
 }
 
+const DOC_CHANNELS: Record<string, ATSDocument['channel']> = {
+  whatsapp: 'whatsapp',
+  sms: 'sms',
+  email: 'email',
+  upload: 'upload',
+};
+
 export function mapDocument(api: ApiDocument): ATSDocument {
+  const fromFile = documentNameFromFile(api.filename);
   return {
     id: api.uid,
     contactId: api.contact,
-    // Classified type ("Right to Work"); never "received.jpg" / "unclassified-…".
-    name: documentTypeLabel(api.document_type) ?? documentNameFromFile(api.filename),
+    // Classified type ("Right to Work"); never "received.jpg" or "being classified".
+    name: documentTypeLabel(api.document_type) ?? (/being classified/i.test(fromFile) ? 'Document' : fromFile),
     status: DOC_STATUS[api.status] ?? 'waiting',
+    expiresOn: api.expiry_date || undefined,
+    receivedAt: api.received_at || api.created_at || undefined,
+    channel: DOC_CHANNELS[(api.channel ?? '').toLowerCase()],
+    // GET J documents/DOCUMENT_UUID/download/ (guide section 13), relative to the origin.
+    downloadUrl: api.download_url || `/api/v1/jigsaw/documents/${encodeURIComponent(api.uid)}/download/`,
+    filename: api.filename || undefined,
   };
 }
 
@@ -358,7 +395,7 @@ export const MESSAGE_STATUS_PUBLIC: Record<string, MessageDeliveryStatus> = {
 };
 
 function toChannel(channel: string): MessageChannel {
-  return channel === 'whatsapp' ? 'whatsapp' : 'sms';
+  return channel === 'whatsapp' || channel === 'email' ? channel : 'sms';
 }
 
 /** Conversation ids encode contact + channel so chats open with no history. */
@@ -378,7 +415,7 @@ export function parseConversationId(
   id: string,
 ): { contactId: string; channel: MessageChannel } {
   const [contactId, channel] = id.split('__');
-  return { contactId, channel: channel === 'whatsapp' ? 'whatsapp' : 'sms' };
+  return { contactId, channel: toChannel(channel ?? '') };
 }
 
 export function mapMessage(api: ApiMessage): Message | null {
@@ -387,6 +424,8 @@ export function mapMessage(api: ApiMessage): Message | null {
   const key = api.contact ?? api.to_number;
   if (!key) return null;
   const channel = toChannel(api.channel);
+  // Email is shown only from known contacts.
+  if (channel === 'email' && !api.contact) return null;
   const attachment = api.attachments?.[0];
   const kind = attachmentKindFor(attachment?.filename, attachment?.content_type ?? attachment?.mime_type);
   return {
@@ -396,7 +435,7 @@ export function mapMessage(api: ApiMessage): Message | null {
     channel,
     type: attachment ? (kind === 'document' ? 'file' : 'image') : 'text',
     title: api.template === 'document_request' ? 'Document request' : undefined,
-    content: api.body,
+    content: cleanBody(api.body),
     attachmentName: attachment?.filename,
     attachmentUri: attachment?.url,
     attachmentKind: attachment ? kind : undefined,
@@ -415,19 +454,21 @@ export function mapMessage(api: ApiMessage): Message | null {
  * the origin-relative private `download_url`; hours are "captured" when
  * classified and "routed" only when payroll forwarding is confirmed.
  */
-export function mapMobileMessage(api: MMessage, threadId: string): Message {
+export function mapMobileMessage(api: MMessage, threadId: string, attachmentIndex = 0): Message {
   const channel = toChannel(api.channel);
-  const attachment = api.attachments?.[0];
+  const attachment = api.attachments?.[attachmentIndex];
   const kind = attachmentKindFor(attachment?.filename, attachment?.content_type);
   const outbound = api.direction !== 'inbound';
   return {
-    id: api.uid,
+    // Extra attachments of one message get their own bubble: "uid#1", "uid#2".
+    id: attachmentIndex ? `${api.uid}#${attachmentIndex}` : api.uid,
     conversationId: threadId,
     sender: outbound ? 'user' : 'contact',
     channel,
     type: attachment ? (kind === 'document' ? 'file' : 'image') : 'text',
     title: api.template === 'document_request' ? 'Document request' : undefined,
-    content: api.body,
+    // The caption belongs to the first bubble only.
+    content: attachmentIndex ? undefined : cleanBody(api.body),
     attachmentName: attachment?.filename,
     attachmentUri: attachment?.download_url,
     attachmentKind: attachment ? kind : undefined,
@@ -442,14 +483,28 @@ export function mapMobileMessage(api: MMessage, threadId: string): Message {
   };
 }
 
-/** One server thread per number across WhatsApp and SMS (M conversations/). */
+/**
+ * Every attachment of a thread message as its own bubble, so a received
+ * photo and PDF sent together both show in the conversation.
+ */
+export function mapMobileMessages(api: MMessage, threadId: string): Message[] {
+  const count = Math.max(1, api.attachments?.length ?? 0);
+  return Array.from({ length: count }, (_, i) => mapMobileMessage(api, threadId, i));
+}
+
+/** Email threads with no known contact are not shown in Messages. */
+export function isUnknownEmailThread(api: ConversationSummary): boolean {
+  return !api.contact_uid && api.channels.length > 0 && api.channels.every((c) => c === 'email');
+}
+
+/** One server thread per number across WhatsApp, SMS and Email (M conversations/). */
 export function mapConversationSummary(api: ConversationSummary): Conversation {
   const id = api.conversation_number;
   const last = api.last_message ? mapMobileMessage(api.last_message, id) : null;
   return {
     id,
     contactId: api.contact_uid ?? (api.number || id),
-    channel: last?.channel ?? (api.channels.includes('whatsapp') ? 'whatsapp' : 'sms'),
+    channel: last?.channel ?? toChannel(api.channels.includes('whatsapp') ? 'whatsapp' : api.channels[0] ?? 'sms'),
     lastMessagePreview: last ? messagePreview(last) : '',
     lastMessageAt: last?.timestamp ?? '',
     unreadCount: api.unread_count ?? 0,
@@ -463,14 +518,27 @@ export function mapConversationSummary(api: ConversationSummary): Conversation {
   };
 }
 
-/** "Document · timesheet.pdf", "Photo · id.jpg" or the text. */
+/** Provider placeholders such as "[Received image]" are never shown. */
+const BODY_PLACEHOLDER = /\[(received|sent) (image|photo|document|file|audio|video)\]/gi;
+/** Names the provider made up ("received.jpg", "IMG-2031.png") say nothing. */
+const AUTO_FILE = /^(received|image|img|photo|document|file|unclassified)[\w-]*\.[a-z0-9]+$/i;
+
+function cleanBody(body?: string | null): string {
+  return (body ?? '').replace(BODY_PLACEHOLDER, '').trim();
+}
+
+/**
+ * List preview (Go-Live pack messagePreview): "Photo", "Document · Passport.pdf"
+ * or the text. The "You: " prefix is added by the row.
+ */
 export function messagePreview(message: Message): string {
   if (message.type === 'image' || message.type === 'file') {
-    const label = message.attachmentKind === 'document' ? 'Document' : 'Photo';
-    const name = message.documentType ?? message.attachmentName ?? (label === 'Document' ? 'file' : 'attachment');
-    return message.content?.trim() ? `${label} · ${name} · ${message.content.trim()}` : `${label} · ${name}`;
+    if (message.attachmentKind !== 'document') return 'Photo';
+    const file = message.attachmentName?.split(/[\\/]/).pop();
+    const name = file && !AUTO_FILE.test(file) ? file.replace(/_/g, ' ') : message.documentType;
+    return name ? `Document · ${name}` : 'Document';
   }
-  return message.content ?? '';
+  return cleanBody(message.content).replace(/\s+/g, ' ');
 }
 
 /**
@@ -528,53 +596,39 @@ export function mapVoicemail(api: ApiVoicemail): Voicemail {
   };
 }
 
-/** Mobile API alert (M alerts/): server colour, section and links. */
-export function mapMobileAlert(api: MAlert): AppAlert {
+/**
+ * Mobile API alert (M alerts/), or null when its kind is not one of the
+ * Go-Live alerts (it is then not shown). Colour comes from the alert type.
+ */
+export function mapMobileAlert(api: MAlert): AppAlert | null {
   const type = alertTypeOf(api.kind, api.title);
+  if (!type) return null;
   return {
     id: api.uid,
-    kind: api.kind.includes('document') ? 'documents' : api.kind.includes('missed') ? 'missed-call' : 'shift-fill',
     type,
-    title: alertTitle(type, api.title),
+    name: alertNameFromTitle(api.title),
     description: alertDetail(type, api.body),
     timestamp: toIso(api.created_at),
-    status: 'new',
     isRead: Boolean(api.read),
-    requiresConfirmation: false,
     relatedContactId: api.contact_uid ?? undefined,
     relatedCallId: api.call_uid ?? undefined,
-    tone: api.color,
     mobile: true,
   };
 }
 
-export function mapAlert(api: ApiAlert): AppAlert {
+export function mapAlert(api: ApiAlert): AppAlert | null {
   const type = alertTypeOf(api.kind, api.title);
+  if (!type) return null;
   const payload = api.payload ?? {};
-  const rawName = [payload.contact_name, payload.name, payload.candidate_name, payload.client_name]
+  const rawName = [payload.company_name, payload.client_name, payload.contact_name, payload.name]
     .find((v): v is string => typeof v === 'string' && v.trim().length > 0);
-  const needsDecision =
-    !api.resolved_at && (api.kind.includes('voice') || Boolean(api.payload?.command));
   return {
     id: api.uid,
-    kind:
-      api.kind.includes('voice') || api.kind.includes('decision')
-        ? 'ai-suggestion'
-        : api.kind.includes('document')
-          ? 'documents'
-          : api.kind.includes('missed')
-            ? 'missed-call'
-            : api.kind.includes('order')
-              ? 'client-order'
-              : 'shift-fill',
     type,
-    name: rawName ? displayName(rawName) : undefined,
-    title: alertTitle(type, api.title),
+    name: rawName ? displayName(rawName) : alertNameFromTitle(api.title),
     description: alertDetail(type, api.body),
     timestamp: toIso(api.created_at),
-    status: api.resolved_at ? 'actioned' : 'new',
     isRead: Boolean(api.read),
-    requiresConfirmation: needsDecision,
     relatedContactId: api.payload?.contact_uid,
   };
 }

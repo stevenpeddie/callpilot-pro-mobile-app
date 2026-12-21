@@ -3,23 +3,21 @@ import { StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { useConnectionKind, useInitialConnection } from '../../hooks/useConnectionStatus';
 import { colors, fontFamily, spacing } from '../../theme';
-import { CONNECTION_TEXT } from '../../utils/connection';
+import { OFFLINE_TEXT, showConnectionStrip } from '../../utils/connection';
 import { AppText } from '../ui/AppText';
 
 /**
- * Strip at the top of Calls and Keypad (design 22 Connection Status):
- * mint dot + "Wi-Fi Connected" / "Mobile Data Connected" + Online, or a red
- * dot + "No Internet Connection · Reconnecting automatically" + Offline.
+ * Strip at the top of Calls and Keypad (design 22 Connection Status). Hidden
+ * while online; only a red dot + "No Internet Connection · Reconnecting
+ * automatically" + Offline when the phone has no connection.
  */
 export function ConnectionStatusBar() {
   useInitialConnection();
   const kind = useConnectionKind();
-  if (!kind) return null;
-  const text = CONNECTION_TEXT[kind];
-  const offline = kind === 'offline';
+  if (!showConnectionStrip(kind)) return null;
+  const text = OFFLINE_TEXT;
   return (
     <Animated.View
-      key={kind}
       entering={FadeIn.duration(250).reduceMotion(ReduceMotion.System)}
       exiting={FadeOut.duration(150).reduceMotion(ReduceMotion.System)}
       style={styles.strip}
@@ -27,7 +25,7 @@ export function ConnectionStatusBar() {
       accessibilityLabel={`${text.title}. ${text.subtitle}. ${text.tag}`}
       accessibilityLiveRegion="polite"
     >
-      <View style={[styles.dot, { backgroundColor: offline ? colors.red : colors.mint }]} />
+      <View style={styles.dot} />
       <View style={styles.texts}>
         <AppText style={styles.title} numberOfLines={1}>{text.title}</AppText>
         <AppText style={styles.subtitle} numberOfLines={1}>{text.subtitle}</AppText>
@@ -50,7 +48,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
-  dot: { width: 9, height: 9, borderRadius: 4.5 },
+  dot: { width: 9, height: 9, borderRadius: 4.5, backgroundColor: colors.red },
   texts: { flex: 1, gap: 1 },
   title: { fontFamily: fontFamily.semibold, fontSize: 15, lineHeight: 20, color: colors.textPrimary },
   subtitle: { fontFamily: fontFamily.regular, fontSize: 13, lineHeight: 17, color: colors.textPrimary },

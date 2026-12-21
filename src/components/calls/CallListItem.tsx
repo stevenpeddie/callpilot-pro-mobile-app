@@ -2,11 +2,12 @@ import { ArrowDownLeft, ArrowUpRight, Phone } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Call, Contact } from '../../types';
-import { colors, fontFamily } from '../../theme';
-import { formatPhone } from '../../utils/formatPhone';
+import { CALL_ARROW, colors, fontFamily, layout } from '../../theme';
+import { formatUk } from '../../utils/formatPhone';
 import { CallKind, callDetailLine, callKindOf } from '../../utils/callKind';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
+import { PressableScale } from '../ui/motion';
 
 interface CallListItemProps {
   call: Call;
@@ -24,14 +25,11 @@ const TYPE_LABEL: Record<Contact['category'], string> = {
   staff: 'Staff',
 };
 
-/** Colour is carried by the arrow only; all writing stays black. */
-const KIND_ARROW: Record<CallKind, { Icon: typeof ArrowUpRight; color: string }> = {
-  outgoing: { Icon: ArrowUpRight, color: colors.aiBlue },
-  received: { Icon: ArrowDownLeft, color: colors.mint },
-  voicemail: { Icon: ArrowDownLeft, color: colors.amber },
-  missed: { Icon: ArrowDownLeft, color: colors.red },
-  no_answer: { Icon: ArrowUpRight, color: colors.red },
-};
+/** Colour is carried by the arrow only; all writing stays black (white on Black). */
+function kindArrow(kind: CallKind): { Icon: typeof ArrowUpRight; color: string } {
+  const { direction, colour } = CALL_ARROW[kind];
+  return { Icon: direction === 'out' ? ArrowUpRight : ArrowDownLeft, color: colour };
+}
 
 function timeLabel(iso: string): string {
   const d = new Date(iso);
@@ -40,16 +38,16 @@ function timeLabel(iso: string): string {
 }
 
 /**
- * Call row: black avatar, black name, one-line detail ("Received · Candidate · 4:05")
+ * Call row: grey avatar, black name, one-line detail ("Received · Candidate · 4:05")
  * with a small coloured arrow for the call type, time, and a call-back button.
  */
 export function CallListItem({ call, contact, onPress, onCallBack }: CallListItemProps) {
   // A staff number is never shown under a candidate or client record.
   const linked = call.isStaff ? undefined : contact;
   const name = linked?.name || call.contactName;
-  const title = name || formatPhone(call.phoneNumber);
+  const title = name || formatUk(call.phoneNumber);
   const kind = callKindOf(call);
-  const { Icon, color } = KIND_ARROW[kind];
+  const { Icon, color } = kindArrow(kind);
   const detail = callDetailLine(call, linked ? TYPE_LABEL[linked.category] : undefined);
 
   return (
@@ -60,7 +58,12 @@ export function CallListItem({ call, contact, onPress, onCallBack }: CallListIte
         onPress={onPress}
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
       >
-        <Avatar name={name || '#'} size={44} />
+        <Avatar
+          name={name || '#'}
+          size={layout.avatar}
+          backgroundColor={colors.line}
+          textColor={colors.textPrimary}
+        />
         <View style={styles.texts}>
           <AppText variant="cardTitle" color={colors.black} numberOfLines={1}>
             {title}
@@ -83,15 +86,16 @@ export function CallListItem({ call, contact, onPress, onCallBack }: CallListIte
         {timeLabel(call.timestamp)}
       </AppText>
       {onCallBack ? (
-        <Pressable
+        <PressableScale
           accessibilityRole="button"
           accessibilityLabel={`Call ${title}`}
           onPress={onCallBack}
           hitSlop={8}
-          style={({ pressed }) => [styles.callBack, pressed && styles.pressed]}
+          scaleTo={0.95}
+          style={styles.callBack}
         >
-          <Phone size={18} color={colors.aiBlue} />
-        </Pressable>
+          <Phone size={17} color={colors.onAccent} fill={colors.onAccent} />
+        </PressableScale>
       ) : null}
     </View>
   );
@@ -101,16 +105,19 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 20,
+    gap: layout.avatarGap,
+    minHeight: layout.row,
+    paddingVertical: 9,
+    paddingHorizontal: layout.pad,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.line,
   },
   main: {
     flex: 1,
     minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: layout.avatarGap,
   },
   pressed: {
     opacity: 0.6,
@@ -132,10 +139,10 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.semibold,
   },
   callBack: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: colors.aiBlueTint,
+    width: layout.callBtn,
+    height: layout.callBtn,
+    borderRadius: layout.callBtn / 2,
+    backgroundColor: colors.aiBlue,
     alignItems: 'center',
     justifyContent: 'center',
   },

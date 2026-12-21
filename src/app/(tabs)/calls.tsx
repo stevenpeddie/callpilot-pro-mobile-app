@@ -18,8 +18,9 @@ import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
 import { findContactByPhone, useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
-import { spacing } from '../../theme';
-import { Call } from '../../types';
+import { feedback } from '../../services/feedback';
+import { ACCENT, layout, spacing } from '../../theme';
+import { Call, Contact } from '../../types';
 import { callDayLabel, callKindOf, isUnansweredKind } from '../../utils/callKind';
 
 type CallsTab = 'recent' | 'missed' | 'voicemail';
@@ -29,6 +30,13 @@ const TABS = [
   { key: 'missed' as const, label: 'Missed' },
   { key: 'voicemail' as const, label: 'Voicemail' },
 ];
+
+/** Selected filter: AI Blue with white writing. */
+const TAB_FILL: Record<CallsTab, string> = {
+  recent: ACCENT.aiBlue,
+  missed: ACCENT.aiBlue,
+  voicemail: ACCENT.aiBlue,
+};
 
 export default function CallsScreen() {
   const router = useRouter();
@@ -95,6 +103,12 @@ export default function CallsScreen() {
     (call.contactId ? contactById.get(call.contactId) : undefined) ??
     findContactByPhone(contacts, call.phoneNumber);
 
+  /** One tap: straight onto the VoIP line, the call screen opens at once. */
+  const callBack = (phoneNumber: string, contact?: Contact) => {
+    feedback.dial();
+    startCall(phoneNumber, contact);
+  };
+
   const openCall = (call: Call) => {
     const contact = contactForCall(call);
     if (contact) {
@@ -151,7 +165,7 @@ export default function CallsScreen() {
                   setExpandedVoicemailId((cur) => (cur === item.id ? null : item.id));
                   if (expandedVoicemailId !== item.id) markVoicemailRead(item.id);
                 }}
-                onCallBack={() => startCall(item.phoneNumber, contact)}
+                onCallBack={() => callBack(item.phoneNumber, contact)}
                 onWhatsApp={
                   contact ? () => openConversation(contact, 'whatsapp') : undefined
                 }
@@ -178,21 +192,23 @@ export default function CallsScreen() {
             }
           />
         }
-        renderItem={({ item: row }) =>
-          row.kind === 'header' ? (
-            <AppText variant="sectionTitle" style={styles.dayLabel}>
-              {row.label}
-            </AppText>
-          ) : (
-            <CallListItem
-              call={row.call}
-              contact={contactForCall(row.call)}
-              onPress={() => openCall(row.call)}
-              onAddUnknown={() => setAddNumber(row.call.phoneNumber)}
-              onCallBack={() => startCall(row.call.phoneNumber, contactForCall(row.call))}
-            />
-          )
-        }
+        renderItem={({ item: row, index }) => (
+          <Animated.View entering={listEnter(index)}>
+            {row.kind === 'header' ? (
+              <AppText variant="sectionTitle" style={styles.dayLabel}>
+                {row.label}
+              </AppText>
+            ) : (
+              <CallListItem
+                call={row.call}
+                contact={contactForCall(row.call)}
+                onPress={() => openCall(row.call)}
+                onAddUnknown={() => setAddNumber(row.call.phoneNumber)}
+                onCallBack={() => callBack(row.call.phoneNumber, contactForCall(row.call))}
+              />
+            )}
+          </Animated.View>
+        )}
       />
     );
   }
@@ -202,7 +218,7 @@ export default function CallsScreen() {
       <View style={styles.tabs}>
         <ConnectionStatusBar />
         <LockScreenCallsPrompt />
-        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} />
+        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_FILL} />
       </View>
       <View style={styles.list}>{body}</View>
 
@@ -240,7 +256,7 @@ function groupByDay(calls: Call[]): CallRow[] {
 
 const styles = StyleSheet.create({
   tabs: {
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.pad,
     paddingBottom: spacing.sm,
     gap: spacing.sm,
   },
@@ -248,7 +264,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingHorizontal: 20,
+    paddingHorizontal: layout.pad,
     paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
   },
@@ -256,8 +272,8 @@ const styles = StyleSheet.create({
     paddingBottom: spacing.sm,
   },
   dayLabel: {
-    paddingTop: 16,
-    paddingBottom: 6,
-    paddingHorizontal: 20,
+    paddingTop: layout.sectionTop + spacing.sm,
+    paddingBottom: layout.sectionBottom + spacing.xs,
+    paddingHorizontal: layout.pad,
   },
 });

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { Contact, Conversation, Message, MessageChannel } from '../types';
 import { messageService } from '../services/messageService';
-import { buildConversations, conversationId } from '../services/mappers';
+import { buildConversations, conversationId, messagePreview } from '../services/mappers';
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -101,7 +101,8 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       const newestInbound = [...(get().messages[id] ?? [])]
         .reverse()
         .find((m) => m.sender === 'contact');
-      if (newestInbound) void messageService.markRead(id, newestInbound.id).catch(() => undefined);
+      // Extra attachment bubbles carry "uid#n"; the cursor takes the message uid.
+      if (newestInbound) void messageService.markRead(id, newestInbound.id.split('#')[0]).catch(() => undefined);
     }
     set((s) => ({
       readConversationIds: { ...s.readConversationIds, [id]: true },
@@ -236,7 +237,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
       conversations: upsertConversationPreview(
         s.conversations,
         id,
-        `Photo · ${name}`,
+        messagePreview(message),
         message,
         message.channel,
       ),

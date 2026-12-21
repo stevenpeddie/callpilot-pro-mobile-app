@@ -9,7 +9,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { Contact, Voicemail, contactCategoryLabel } from '../../types';
-import { colors, radius, spacing } from '../../theme';
+import { colors, layout, radius, spacing } from '../../theme';
+import { companyName } from '../../utils/contactDisplay';
+import { formatUk } from '../../utils/formatPhone';
 import { formatDuration, formatListTime } from '../../utils/formatTime';
 import { AppButton } from '../ui/AppButton';
 import { AppText } from '../ui/AppText';
@@ -74,11 +76,12 @@ export function VoicemailCard({
     width: `${Math.min(progress.value, 1) * 100}%`,
   }));
 
+  const company = contact ? companyName(contact.company) : '';
   const title = contact
-    ? contact.company
-      ? `${contact.name} – ${contact.company}`
+    ? company
+      ? `${contact.name} – ${company}`
       : contact.name
-    : voicemail.phoneNumber;
+    : formatUk(voicemail.phoneNumber);
   const subtitle = [
     contact ? contactCategoryLabel[contact.category] : 'Not in ATS',
     formatDuration(voicemail.durationSeconds),
@@ -93,7 +96,12 @@ export function VoicemailCard({
         onPress={onToggleExpanded}
         style={styles.headerRow}
       >
-        <Avatar name={contact?.name ?? voicemail.phoneNumber} size={46} />
+        <Avatar
+          name={contact?.name ?? '#'}
+          size={layout.avatar}
+          backgroundColor={colors.line}
+          textColor={colors.textPrimary}
+        />
         <View style={styles.texts}>
           <AppText variant="cardTitle" numberOfLines={1}>
             {title}

@@ -11,7 +11,6 @@
       "icon": "./assets/images/icon.png",
       "supportsTablet": false,
       "bundleIdentifier": "pro.callpilot.app",
-      "buildNumber": "4",
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -22,13 +21,14 @@
         ]
       },
       "entitlements": {
-        "aps-environment": "development"
+        "aps-environment": "production"
       }
     },
     "android": {
       "package": "pro.callpilot.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF",
+        "backgroundColor": "#1463FF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -45,11 +45,19 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#FFFFFF",
-          "image": "./assets/images/splash-icon.png",
-          "imageWidth": 200,
+          "image": "./assets/images/splash-white.png",
+          "imageWidth": 240,
+          "dark": {
+            "image": "./assets/images/splash-black.png",
+            "backgroundColor": "#0B0F19"
+          },
           "android": {
-            "image": "./assets/images/splash-android-icon.png",
-            "imageWidth": 200
+            "image": "./assets/images/logo-mark.png",
+            "imageWidth": 200,
+            "dark": {
+              "image": "./assets/images/logo-mark.png",
+              "backgroundColor": "#0B0F19"
+            }
           }
         }
       ],

@@ -1,35 +1,38 @@
-export type AlertKind =
-  | 'ai-suggestion'
-  | 'shift-fill'
-  | 'documents'
-  | 'missed-call'
-  | 'client-order';
+import type { AlertType } from '../utils/alertMeta';
 
-export type AlertStatus = 'new' | 'actioned' | 'dismissed';
+export type { AlertType };
 
 export interface AppAlert {
   id: string;
-  kind: AlertKind;
-  /** Fix list §6 type: decides the diamond colour and plain-English title. */
-  type: import('../utils/alertMeta').AlertType;
-  /** Person the alert is about, shown on the one-line row. */
+  /** Go-Live pack alert type: decides the diamond colour and title. */
+  type: AlertType;
+  /** Company / person the alert is about: "New Order · Northfield Quarries". */
   name?: string;
+  /** Detail line, e.g. "2 Plant Operators · Mon". */
+  description: string;
   /** Duplicates folded into this row (all are marked read together). */
   mergedIds?: string[];
-  title: string;
-  description: string;
   timestamp: string;
-  status: AlertStatus;
-  /** Server-side read flag (web parity: All vs Unread). */
   isRead?: boolean;
-  /** AI suggestions require explicit confirmation before mock execution */
-  requiresConfirmation?: boolean;
+  /** The record "Open" goes to. */
   relatedContactId?: string;
-  relatedConversationId?: string;
-  /** Server diamond colour (mobile API); overrides the type's default. */
-  tone?: import('../utils/alertMeta').AlertTone;
-  /** Call this alert is about (opens the call record). */
   relatedCallId?: string;
   /** Mobile API alert: read via POST …/open/. */
   mobile?: boolean;
+}
+
+export type AlertScope = 'team' | 'mine';
+
+export interface AlertPref {
+  inApp: boolean;
+  push: boolean;
+  scope: AlertScope;
+}
+
+/** Per-user alert settings (pack contract S2, PATCH me/alert-settings/). */
+export interface AlertSettings {
+  prefs: Record<AlertType, AlertPref>;
+  /** "HH:MM"; days 1 = Mon … 7 = Sun. */
+  quietHours: { on: boolean; from: string; to: string; days: number[] };
+  lockedByAdmin: AlertType[];
 }

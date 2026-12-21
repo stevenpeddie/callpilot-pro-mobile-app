@@ -9,13 +9,14 @@ import {
   Call,
   Contact,
   Voicemail,
-  contactCategoryLabel,
 } from '../types';
 import { callService } from '../services/callService';
 import {
   CallChannel,
+  clearCallIdentity,
   IncomingCallInfo,
   nativeVoipService,
+  prefetchCallIdentity,
   usesWebVoipEngine,
   VoipCallPhase,
   VoipEngine,
@@ -26,7 +27,8 @@ import { webVoipService } from '../services/webVoipService';
 import { mobileCallService } from '../services/mobileCallService';
 import { notificationService } from '../services/notificationService';
 
-import { formatPhone } from '../utils/formatPhone';
+import { contactSubtitle } from '../utils/contactDisplay';
+import { formatUk } from '../utils/formatPhone';
 
 /** Expo Go and web have no native WebRTC SDK, so they use the browser-SDK bridge. */
 const voipService: VoipEngine = usesWebVoipEngine ? webVoipService : nativeVoipService;
@@ -72,6 +74,12 @@ interface CallState {
   poorConnection: boolean;
   /** Network came back or switched: reconnect the line now (signed in only). */
   reconnectVoip: () => void;
+  /**
+   * Gets the line ready ahead of the first call (app open, reconnect): the
+   * VoIP client logged in and the caller identity fetched, so one tap dials
+   * at once.
+   */
+  warmLine: () => void;
 
   activeCall: ActiveCall | null;
   /** Live Telnyx call phase; null for simulated calls. */
@@ -123,15 +131,12 @@ function buildActiveCall(
   contact?: Contact | null,
   displayNameOverride?: string,
 ): ActiveCall {
-  const displayName = displayNameOverride || contact?.name || formatPhone(phoneNumber);
-  const subtitleParts = contact
-    ? [contact.company, contactCategoryLabel[contact.category]].filter(Boolean)
-    : ['Not in ATS'];
+  const displayName = displayNameOverride || contact?.name || formatUk(phoneNumber);
   return {
     contactId: contact?.id,
     phoneNumber,
     displayName,
-    displaySubtitle: subtitleParts.join(' · '),
+    displaySubtitle: contact ? contactSubtitle(contact) : 'Not in ATS',
     startedAt: Date.now(),
     isRecording: true,
   };
@@ -139,10 +144,13 @@ function buildActiveCall(
 
 /** One signaling client per signed-in UI session; FCM owns cold receiving. */
 let voipInitialised = false;
+/** Bumped whenever a call ends, so a call still being placed knows it was ended. */
+let callGeneration = 0;
 
 export const useCallStore = create<CallState>((set, get) => {
   /** Appends the finished call to local history and clears call state. */
   const finalizeCall = (direction: Call['direction'] = 'outgoing') => {
+    callGeneration += 1;
     const { activeCall, calls } = get();
     if (activeCall) {
       const durationSeconds = Math.max(
@@ -189,6 +197,7 @@ export const useCallStore = create<CallState>((set, get) => {
   const voipListener = {
     onStatus: (status: VoipStatus, detail?: string) => {
       const push = notificationService.getRemotePushStatus();
+      if (status === 'online') void prefetchCallIdentity();
       set({ voipStatus: status, voipDetail: status === 'online' && Platform.OS === 'android' && !usesWebVoipEngine && !push.ready
         ? `Outgoing calls ready. ${push.detail || 'Closed-app call notifications are not registered yet.'}` : detail });
     },
@@ -198,7 +207,7 @@ export const useCallStore = create<CallState>((set, get) => {
       const known = Object.values(get().callContacts).find(
         (c) => c.phone && info.phoneNumber.replace(/\D/g, '').endsWith(c.phone.replace(/\D/g, '').slice(-9)),
       );
-      const displayName = known?.name || info.callerName || formatPhone(info.phoneNumber);
+      const displayName = known?.name || info.callerName || formatUk(info.phoneNumber);
       set({ incomingCall: { phoneNumber: info.phoneNumber, displayName } });
       // Ringing in the background: surface it (full-screen / heads-up alert).
       if (AppState.currentState !== 'active') {
@@ -237,6 +246,7 @@ export const useCallStore = create<CallState>((set, get) => {
         const { activeCall } = get();
         if (activeCall) {
           set({ activeCall: { ...activeCall, startedAt: Date.now() } });
+          feedback.answered();
         }
       }
     },
@@ -307,13 +317,13 @@ export const useCallStore = create<CallState>((set, get) => {
       if (voipInitialised) return;
       voipInitialised = true;
       voipService.setListener(voipListener);
-      void voipService.connect();
+      get().warmLine();
       if (Platform.OS === 'android' && !usesWebVoipEngine) {
         const startPush = () => mobileCallService.start({
           onInvitation: (call) => {
             if (get().activeCall) return;
             set({ incomingCall: { phoneNumber: call.caller.number,
-              displayName: call.caller.name || formatPhone(call.caller.number), callUuid: call.call_uuid } });
+              displayName: call.caller.name || formatUk(call.caller.number), callUuid: call.call_uuid } });
           },
           onDismiss: (uid) => {
             if (get().incomingCall?.callUuid === uid) set({ incomingCall: null });
@@ -337,12 +347,20 @@ export const useCallStore = create<CallState>((set, get) => {
     },
 
     reconnectVoip: () => {
-      if (!voipInitialised || voipService.isOnline) return;
-      void voipService.connect().catch(() => undefined);
+      get().warmLine();
+    },
+
+    warmLine: () => {
+      if (!voipInitialised || !voipSupported) return;
+      // connect() re-registers from scratch, so only when the line is down.
+      if (!voipService.isOnline) void voipService.connect().catch(() => undefined);
+      void prefetchCallIdentity();
     },
 
     shutdownVoip: () => {
       voipInitialised = false;
+      callGeneration += 1;
+      clearCallIdentity();
       mobileCallService.stop();
       notificationService.stopRemotePush();
       keepAlive.stop();
@@ -362,47 +380,48 @@ export const useCallStore = create<CallState>((set, get) => {
     },
 
     startCall: async ({ phoneNumber, contact, channel = 'phone' }) => {
-      // No simulated fallback for WhatsApp calls.
-      // One tap to call: if the line is reconnecting (or briefly throttled),
-      // wait for it rather than failing or falling back to the native dialler.
-      if (voipSupported && !voipService.isOnline) {
-        void voipService.connect();
-        const deadline = Date.now() + 20000;
-        while (!voipService.isOnline && Date.now() < deadline) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 250));
-        }
-        if (!voipService.isOnline) {
-          throw new Error('Your business line is still connecting. Please try again in a moment.');
-        }
-      }
-      if (voipService.isOnline) {
-        set({
-          activeCall: buildActiveCall(phoneNumber, contact),
-          callPhase: 'dialing',
-          isLiveCall: true,
-          isMuted: false,
-          isOnHold: false,
-          isSpeakerOn: false,
-          callNotes: [],
-        });
-        try {
-          await voipService.startCall(phoneNumber, channel);
-        } catch (error) {
-          set({ activeCall: null, callPhase: null, isLiveCall: false });
-          throw error;
-        }
-        return;
-      }
-      // Simulated call (web or mock mode — no phone line).
+      // One tap to call: the call screen shows "Calling…" straight away and
+      // dialling continues behind it. Never falls back to the native dialler.
+      const generation = ++callGeneration;
       set({
         activeCall: buildActiveCall(phoneNumber, contact),
-        callPhase: null,
-        isLiveCall: false,
+        callPhase: voipSupported ? 'dialing' : null,
+        isLiveCall: voipSupported,
         isMuted: false,
         isOnHold: false,
         isSpeakerOn: false,
         callNotes: [],
       });
+      // Simulated call (web or mock mode — no phone line).
+      if (!voipSupported) return;
+      /** False once the user ended this call before it was placed. */
+      const current = () => callGeneration === generation && Boolean(get().activeCall);
+      const fail = (error: unknown) => {
+        if (!current()) return;
+        set({ activeCall: null, callPhase: null, isLiveCall: false });
+        throw error;
+      };
+      // If the line is reconnecting (or briefly throttled), wait for it.
+      if (!voipService.isOnline) {
+        void voipService.connect();
+        const deadline = Date.now() + 20000;
+        while (!voipService.isOnline && Date.now() < deadline && current()) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 250));
+        }
+        if (!current()) return;
+        if (!voipService.isOnline) {
+          fail(new Error('Your business line is still connecting. Please try again in a moment.'));
+          return;
+        }
+      }
+      try {
+        await voipService.startCall(phoneNumber, channel);
+      } catch (error) {
+        fail(error);
+        return;
+      }
+      // Ended while the call was being placed: drop the new leg.
+      if (!current()) voipService.hangup();
     },
 
     answerIncoming: async () => {

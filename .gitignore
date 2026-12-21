@@ -43,5 +43,7 @@ example
 /android
 
 # Firebase Android client configuration is supplied locally or as an EAS file.
-/google-services.json
 /GoogleService-Info.plist
+
+# signing keys, keychains and passwords: never commit or upload to EAS
+/callpilot-signing/

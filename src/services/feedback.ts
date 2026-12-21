@@ -93,6 +93,10 @@ export const feedback = {
   callEnded() {
     void play('end', { duringCall: true });
   },
+  /** Call answered (dial button turns Mint): success haptic only, no sound over the call. */
+  answered() {
+    notify(Haptics.NotificationFeedbackType.Success, { duringCall: true });
+  },
   /** Message sent: light haptic + "whoosh". */
   send() {
     impact(Haptics.ImpactFeedbackStyle.Light);
