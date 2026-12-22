@@ -1,5 +1,5 @@
 import { Delete } from 'lucide-react-native';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { DialButton, DialState } from '../components/calls/DialButton';
 import { DialPad } from '../components/calls/DialPad';
@@ -10,8 +10,7 @@ import { AppText } from '../components/ui/AppText';
 import { PulsingDot } from '../components/ui/motion';
 import { BUSINESS_NUMBER } from '../data/constants';
 import { useCommunications } from '../hooks/useCommunications';
-import { useContacts } from '../hooks/useContacts';
-import { findContactByPhone } from '../utils/contactLookup';
+import { useContactByPhone } from '../hooks/useContacts';
 import { useAuthStore } from '../store/authStore';
 import { useCallStore } from '../store/callStore';
 import { ACCENT, colors, fontFamily, spacing } from '../theme';
@@ -40,13 +39,9 @@ export default function KeypadScreen() {
   const networkKind = useConnectionKind();
   const lineIssue = voipStatus === 'unavailable' ? null : lineStatusText(voipStatus, voipDetail);
 
-  const { data: contacts } = useContacts();
   const { startCall } = useCommunications();
 
-  const match = useMemo(
-    () => (dialedNumber.length >= 6 ? findContactByPhone(contacts, dialedNumber) : undefined),
-    [contacts, dialedNumber],
-  );
+  const { contact: match, checking } = useContactByPhone(dialedNumber);
 
   // The number stays on the keypad while its call runs and clears once the
   // call has ended; a call that failed to start keeps it for a retry.
@@ -113,7 +108,9 @@ export default function KeypadScreen() {
             {match
               ? `${match.name} · ${contactCategoryLabel[match.category]}`
               : dialedNumber
-                ? 'Not in ATS'
+                ? checking
+                  ? 'Checking…'
+                  : 'Not in ATS'
                 : 'Enter a number'}
           </AppText>
           <View style={styles.statusPill} accessibilityLiveRegion="polite">

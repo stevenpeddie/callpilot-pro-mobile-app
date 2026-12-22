@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { Redirect } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { popIn } from '../components/ui/motion';
@@ -9,24 +9,16 @@ import { AppText } from '../components/ui/AppText';
 import { useAuthStore } from '../store/authStore';
 import { colors, isDarkAppearance, spacing } from '../theme';
 
-/** Expo Go ignores the native splash config, so the brand shows here too. */
-const MIN_SPLASH_MS = 1400;
-
+/** Shown only while the saved sign-in is read; the app never waits on it. */
 export default function Index() {
   const stage = useAuthStore((s) => s.stage);
   const restore = useAuthStore((s) => s.restore);
-  const [minTimeElapsed, setMinTimeElapsed] = useState(false);
 
   useEffect(() => {
     if (stage === 'restoring') void restore();
   }, [stage, restore]);
 
-  useEffect(() => {
-    const timer = setTimeout(() => setMinTimeElapsed(true), MIN_SPLASH_MS);
-    return () => clearTimeout(timer);
-  }, []);
-
-  if (stage === 'restoring' || !minTimeElapsed) {
+  if (stage === 'restoring') {
     return (
       <View style={styles.splash}>
         <StatusBar style={isDarkAppearance ? 'light' : 'dark'} />

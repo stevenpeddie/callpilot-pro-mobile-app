@@ -22,6 +22,7 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { PressableScale, rise } from '../../components/ui/motion';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { useCommunications } from '../../hooks/useCommunications';
+import { findLoadedContact } from '../../hooks/useContacts';
 import { openPrivateFile } from '../../services/attachments';
 import { contactService } from '../../services/contactService';
 import { feedback } from '../../services/feedback';
@@ -58,10 +59,11 @@ export default function ContactRecordScreen() {
     queryFn: () => contactService.getContactRecord(id ?? ''),
     enabled: Boolean(id),
   });
-  const loaded = record?.contact;
+  // The list already holds the name and number, so the record opens at once.
+  const loaded = record?.contact ?? findLoadedContact(queryClient, id);
   const documents = record?.documents;
 
-  if (recordLoading) {
+  if (recordLoading && !loaded) {
     return (
       <ScreenContainer header={<DetailHeader title="Record" />} footer={<StandaloneTabBar activeName="contacts" />}>
         <LoadingState label="Loading record…" />
@@ -265,7 +267,7 @@ export default function ContactRecordScreen() {
         ) : (
           <Card>
             <AppText variant="supporting" color={colors.textSecondary}>
-              No documents on this record yet.
+              {recordLoading ? 'Loading documents…' : record ? 'No documents on this record yet.' : 'Could not load the documents.'}
             </AppText>
           </Card>
         )}

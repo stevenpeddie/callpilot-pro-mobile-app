@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { feedback } from '../../services/feedback';
 import { StyleSheet } from 'react-native';
 import { colors, fontFamily } from '../../theme';
@@ -24,16 +24,26 @@ export function DialPadKey({
   inCall = false,
 }: DialPadKeyProps) {
   const [pressed, setPressed] = useState(false);
+  // The digit goes in on touch, not on release. A key with a long press waits
+  // for release; a screen reader sends onPress only.
+  const sentOnTouch = useRef(false);
   return (
     <PressableScale
       accessibilityRole="button"
       accessibilityLabel={letters ? `${digit}, ${letters}` : digit}
       onPressIn={() => {
         setPressed(true);
+        if (!onLongPress) {
+          sentOnTouch.current = true;
+          onPress(digit);
+        }
         feedback.key(inCall);
       }}
       onPressOut={() => setPressed(false)}
-      onPress={() => onPress(digit)}
+      onPress={() => {
+        if (!sentOnTouch.current) onPress(digit);
+        sentOnTouch.current = false;
+      }}
       onLongPress={onLongPress ? () => onLongPress(digit) : undefined}
       // Key darkens and shrinks to 0.95 while pressed (Fix list §9).
       scaleTo={0.95}

@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ContactListItem } from '../../components/contacts/ContactListItem';
@@ -13,7 +13,7 @@ import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
-import { useContacts, useDebouncedValue } from '../../hooks/useContacts';
+import { keepFirstPage, useContacts, useDebouncedValue, usePreloadContactFilters } from '../../hooks/useContacts';
 import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { feedback } from '../../services/feedback';
 import { contactService } from '../../services/contactService';
@@ -32,8 +32,11 @@ export default function ContactsScreen() {
   // scrolling show rows straight away.
   const [rowsEnter, setRowsEnter] = useState(true);
 
+  // The pressed filter lights up at once; its list follows straight after.
+  const listTab = useDeferredValue(tab);
   const debouncedSearch = useDebouncedValue(search);
-  const { data: contacts, count, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = useContacts(debouncedSearch, true, tab);
+  const { data: contacts, count, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = useContacts(debouncedSearch, true, listTab);
+  usePreloadContactFilters(Boolean(contacts));
   const { startCall } = useCommunications();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -73,7 +76,7 @@ export default function ContactsScreen() {
 
   const sections = useMemo(() => buildSections(contacts ?? []), [contacts]);
   const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
-  // Position of each row in the whole list, for the 30 ms stagger.
+  // Position of each row in the whole list, for the short stagger.
   const rowIndex = useMemo(() => {
     const map = new Map<string, number>();
     for (const s of sections) for (const row of s.data) map.set(row.contact.id, map.size);
@@ -126,7 +129,10 @@ export default function ContactsScreen() {
           onEndReached={() => { if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage(); }}
           onEndReachedThreshold={0.5}
           refreshing={isFetching && !isFetchingNextPage}
-          onRefresh={() => void refetch()}
+          onRefresh={() => {
+            keepFirstPage(queryClient, debouncedSearch.trim(), listTab);
+            void refetch();
+          }}
           ListFooterComponent={isFetchingNextPage ? <ActivityIndicator accessibilityLabel="Loading more contacts" /> : isFetchNextPageError ? <ErrorState description="Could not load more contacts." onRetry={() => void fetchNextPage()} /> : undefined}
           ListHeaderComponent={
             <View style={styles.countRow}>

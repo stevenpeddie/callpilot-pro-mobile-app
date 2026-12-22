@@ -27,11 +27,11 @@ export default function TabsLayout() {
       backBehavior="initialRoute"
       screenOptions={{
         headerShown: false,
-        // Tab change: the new screen fades in and slides 12 px (240 ms,
+        // Tab change: the new screen fades in and slides 12 px (140 ms,
         // ease-out). Reduce Motion: a plain fade.
         transitionSpec: {
           animation: 'timing',
-          config: { duration: reduceMotion ? 200 : 240, easing: Easing.out(Easing.cubic) },
+          config: { duration: 140, easing: Easing.out(Easing.cubic) },
         },
         sceneStyleInterpolator: ({ current }) => ({
           sceneStyle: {

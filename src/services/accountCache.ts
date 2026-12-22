@@ -5,9 +5,14 @@ import { API_BASE_URL, tokenStore } from './api';
  * Last data seen on this phone for one account (server + business + user),
  * shown at once while fresh data loads. Cleared on sign-out.
  */
-export type CacheName = 'contacts' | 'messages' | 'forwarding';
+type ContactsCache = 'contacts-all' | 'contacts-candidate' | 'contacts-client' | 'contacts-supplier' | 'contacts-staff';
+export type CacheName = ContactsCache | 'messages' | 'forwarding';
 
-const NAMES: CacheName[] = ['contacts', 'messages', 'forwarding'];
+const NAMES: CacheName[] = [
+  'contacts-all', 'contacts-candidate', 'contacts-client', 'contacts-supplier', 'contacts-staff', 'messages', 'forwarding',
+];
+/** The whole contact book saved by earlier versions; removed on sign-out. */
+const OLD_KEYS = ['callpilot.cache.contacts.v1'];
 const keyFor = (name: CacheName) => `callpilot.cache.${name}.v1`;
 
 function ownerKey(): string | null {
@@ -44,6 +49,6 @@ export const accountCache = {
   },
 
   clearAll(): Promise<void> {
-    return enqueue(() => AsyncStorage.multiRemove(NAMES.map(keyFor)));
+    return enqueue(() => AsyncStorage.multiRemove([...NAMES.map(keyFor), ...OLD_KEYS]));
   },
 };

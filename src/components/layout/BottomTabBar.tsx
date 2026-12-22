@@ -75,7 +75,7 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
   const progress = useSharedValue(active ? 1 : 0);
   useEffect(() => {
     progress.value = withTiming(active ? 1 : 0, {
-      duration: 200,
+      duration: 100,
       easing: Easing.out(Easing.cubic),
       reduceMotion: ReduceMotion.Never,
     });

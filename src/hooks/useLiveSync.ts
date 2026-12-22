@@ -40,6 +40,8 @@ export function useLiveSync() {
       void useMessageStore.getState().load();
       void useCallStore.getState().load();
     };
+    // Messages load behind the Calls screen, so the tab is ready when pressed.
+    void useMessageStore.getState().load();
     const interval = setInterval(refresh, POLL_MS);
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') refresh();

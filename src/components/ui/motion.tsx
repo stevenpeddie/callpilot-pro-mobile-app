@@ -50,11 +50,11 @@ export function popIn(_delay = 0, duration = 160) {
 }
 
 /** Material "standard" motion: 200–300 ms, ease-out. */
-export const STANDARD_MS = 240;
+export const STANDARD_MS = 200;
 
 /**
  * List rows (calls, messages, contacts, alerts) fade in and rise 8 px,
- * staggered 30 ms per row on first load (Fix list §9). Only the first
+ * staggered 10 ms per row on first load, so the list is usable at once. Only the first
  * screenful staggers; later rows (mounted while scrolling) just fade.
  * Reduce Motion: no movement.
  */
@@ -70,7 +70,7 @@ export function listEnter(index: number) {
     100: { opacity: 1, transform: [{ translateY: 0 }], easing: easeOut },
   })
     .duration(STANDARD_MS)
-    .delay(index * 30)
+    .delay(index * 10)
     .reduceMotion(ReduceMotion.System);
 }
 
@@ -148,12 +148,12 @@ export function PressableScale({
         // Writing shared values inside event handlers is Reanimated's
         // documented pattern; the React Compiler lint can't see that.
         // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(scaleTo, { duration: 120, easing: easeOut, reduceMotion: ReduceMotion.System });
+        scale.value = withTiming(scaleTo, { duration: 60, easing: easeOut, reduceMotion: ReduceMotion.System });
         onPressIn?.(event);
       }}
       onPressOut={(event) => {
         // eslint-disable-next-line react-hooks/immutability
-        scale.value = withTiming(1, { duration: 200, easing: easeOut, reduceMotion: ReduceMotion.System });
+        scale.value = withTiming(1, { duration: 120, easing: easeOut, reduceMotion: ReduceMotion.System });
         onPressOut?.(event);
       }}
       style={[animatedStyle, style, disabled ? { opacity: 0.45 } : null]}
