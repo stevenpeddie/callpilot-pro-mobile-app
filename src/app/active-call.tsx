@@ -199,7 +199,7 @@ export default function ActiveCallScreen() {
       {/* Controls */}
       <View style={styles.controls}>
         <View style={styles.transferAction}>
-          <AppButton label="Transfer call" accessibilityLabel="Transfer this call to a colleague or outside number" iconLeft={<ArrowRightLeft size={20} color={colors.onAccent} />} onPress={() => setTransferOpen(true)} disabled={!connected || Boolean(transferredTo)} fullWidth compact />
+          <AppButton label="Transfer" accessibilityLabel="Transfer this call to a colleague or outside number" iconLeft={<ArrowRightLeft size={20} color={colors.onAccent} />} onPress={() => setTransferOpen(true)} disabled={!connected || Boolean(transferredTo)} fullWidth compact />
           {!connected ? <AppText variant="supporting" align="center">Available when the call connects</AppText> : null}
         </View>
         <Animated.View

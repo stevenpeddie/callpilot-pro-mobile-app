@@ -30,6 +30,8 @@ export interface Colleague {
   uid: string;
   name: string;
   extension?: string;
+  /** Free to take a call; the dot is hidden when the server does not say. */
+  available?: boolean;
 }
 
 export type TransferTarget = { extension_uid: string } | { number: string };
@@ -108,8 +110,9 @@ const mockCallService: typeof liveCallService = {
   async getColleagues() {
     await mockDelay();
     return [
-      { uid: 'mock-colleague-1', name: 'Priya Shah', extension: '102' },
-      { uid: 'mock-colleague-2', name: 'Tom Baker', extension: '103' },
+      { uid: 'mock-colleague-1', name: 'Priya Shah', extension: '102', available: true },
+      { uid: 'mock-colleague-2', name: 'Tom Baker', extension: '103', available: false },
+      { uid: 'mock-colleague-3', name: 'Ellie Grant', extension: '104', available: true },
     ];
   },
   async transfer() {

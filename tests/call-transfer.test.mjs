@@ -176,13 +176,13 @@ test('the prominent transfer action opens the sheet from the fixed connected-cal
     '../components/ui/motion': { popIn() {}, rise() {}, PressableScale: 'PressableScale', PulsingDot: 'PulsingDot' },
   }).default;
   const render = () => { hooks.begin(); return screen(); };
-  let tree = render(); const action = find(tree, node => node.props?.label === 'Transfer call');
+  let tree = render(); const action = find(tree, node => node.props?.label === 'Transfer');
   assert.ok(action); assert.equal(action.tree.props.disabled, false);
   assert.equal(action.parents.some(parent => parent.type === 'ScrollView'), false, 'Transfer stays outside scrolling caller details');
   action.tree.props.onPress(); tree = render();
   assert.equal(find(tree, node => node.type === 'TransferSheet').tree.props.visible, true);
   state.callPhase = 'ringing'; tree = render();
-  assert.equal(find(tree, node => node.props?.label === 'Transfer call').tree.props.disabled, true);
+  assert.equal(find(tree, node => node.props?.label === 'Transfer').tree.props.disabled, true);
 });
 
 function sheetHarness() {
@@ -194,36 +194,33 @@ function sheetHarness() {
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
     '../../hooks/useCallTransfer': { useCallTransfer: () => transfer }, '../../services/callService': { callService: {} },
     '../../theme': theme, '../../utils/formatPhone': { formatUk: value => value, transferNumber: value => value.replace(/[ ()-]/g, '') },
-    '../ui/AppButton': { AppButton: 'AppButton' }, '../ui/AppText': { AppText: 'AppText' }, '../ui/Avatar': { Avatar: 'Avatar' },
+    '../ui/AppButton': { AppButton: 'AppButton' }, '../ui/AppText': { AppText: 'AppText' }, '../ui/Avatar': { Avatar: 'Avatar' }, '../ui/motion': { PressableScale: 'PressableScale' },
   }).TransferSheet;
   return { transfer, calls, completed: () => completed, render() { hooks.begin(); return Sheet({ visible: true, phoneNumber: '+447700900123', connected: true, onClose() {}, onTransferred() { completed++; } }); } };
 }
 
-test('a colleague is selected and confirmed before starting a transfer', () => {
-  const h = sheetHarness(); let tree = h.render();
-  find(tree, node => node.props?.accessibilityLabel === 'Select Alex for transfer').tree.props.onPress();
-  assert.equal(h.calls.length, 0); tree = h.render();
-  find(tree, node => node.props?.label === 'Start transfer').tree.props.onPress();
-  assert.deepEqual(plain(h.calls), [[{ extension_uid: 'colleague' }, 'blind']]);
+test('staff are one tap away: transfer straight over or speak first', () => {
+  const h = sheetHarness(); const tree = h.render();
+  find(tree, node => node.props?.accessibilityLabel === 'Transfer to Alex').tree.props.onPress();
+  find(tree, node => node.props?.accessibilityLabel === 'Speak to Alex first').tree.props.onPress();
+  assert.deepEqual(plain(h.calls), [[{ extension_uid: 'colleague' }, 'blind'], [{ extension_uid: 'colleague' }, 'consult']]);
 });
 
 test('outside numbers are validated and UK numbers are sent in international form', () => {
   const h = sheetHarness(); let tree = h.render();
-  find(tree, node => node.props?.accessibilityLabel === 'Outside transfer number').tree.props.onChangeText('abc'); tree = h.render();
-  find(tree, node => node.props?.label === 'Use this number').tree.props.onPress(); tree = h.render();
-  assert.equal(find(tree, node => node.props?.label === 'Start transfer'), undefined);
-  find(tree, node => node.props?.accessibilityLabel === 'Outside transfer number').tree.props.onChangeText('07700 900456'); tree = h.render();
-  find(tree, node => node.props?.label === 'Use this number').tree.props.onPress(); tree = h.render();
-  find(tree, node => node.props?.label === 'Start transfer').tree.props.onPress();
+  const type = value => { find(tree, node => node.props?.accessibilityLabel === 'Outside transfer number').tree.props.onChangeText(value); tree = h.render(); };
+  const press = () => { find(tree, node => node.props?.accessibilityLabel === 'Transfer to outside number').tree.props.onPress(); tree = h.render(); };
+  type('abc'); press(); assert.equal(h.calls.length, 0);
+  type('07700 900456'); press();
   assert.deepEqual(plain(h.calls[0]), [{ number: '+447700900456' }, 'blind']);
 });
 
 test('completion is shown only during consultation and success is announced only once confirmed', () => {
   const h = sheetHarness(); h.transfer.session = session('ringing');
-  assert.equal(find(h.render(), node => node.props?.label === 'Complete transfer'), undefined);
+  assert.equal(find(h.render(), node => node.props?.label === 'Complete Transfer'), undefined);
   assert.equal(h.completed(), 0); h.transfer.session = session('consulting');
-  assert.ok(find(h.render(), node => node.props?.label === 'Complete transfer'));
-  assert.ok(find(h.render(), node => node.props?.label === 'Return to caller'));
+  assert.ok(find(h.render(), node => node.props?.label === 'Complete Transfer'));
+  assert.ok(find(h.render(), node => node.props?.label === 'Return To Caller'));
   assert.equal(h.completed(), 0); h.transfer.session = session('completed'); h.render(); h.render();
   assert.equal(h.completed(), 1);
 });
