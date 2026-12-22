@@ -141,9 +141,9 @@ export default function ContactsScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <FilterChips value={tab} onChange={changeTab} />
-      {isLoading ? (
+      {isLoading && !contacts ? (
         <LoadingState label="Loading contacts…" />
-      ) : isError ? (
+      ) : isError && !contacts?.length ? (
         <ErrorState description="Could not load your ATS contacts." onRetry={() => void refetch()} />
       ) : (
         <SectionList

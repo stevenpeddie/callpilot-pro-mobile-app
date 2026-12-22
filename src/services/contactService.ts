@@ -36,9 +36,38 @@ export interface ContactSyncJob {
   finished_at?: string | null;
 }
 
-const CONTACTS_PAGE_SIZE = 500;
-/** Safety cap: 200 pages × 500 = 100k contacts. */
-const MAX_PAGES = 200;
+/** Smaller pages answer faster, so the first contacts show sooner. */
+const CONTACTS_PAGE_SIZE = 200;
+/** Safety cap: 500 pages × 200 = 100k contacts. */
+const MAX_PAGES = 500;
+
+/** Called with everything loaded so far, after each page. */
+export type ContactsProgress = (soFar: Contact[]) => void;
+
+/**
+ * A later page failing keeps the contacts already loaded (the next refresh
+ * tries again); only a failed first page is an error.
+ */
+async function pageThrough(
+  fetchPage: (offset: number) => Promise<{ list: Contact[]; next: number | null }>,
+  onProgress?: ContactsProgress,
+): Promise<Contact[]> {
+  const all: Contact[] = [];
+  let offset: number | null = 0;
+  for (let page = 0; offset !== null && page < MAX_PAGES; page += 1) {
+    let result: { list: Contact[]; next: number | null };
+    try {
+      result = await fetchPage(offset);
+    } catch (error) {
+      if (page === 0) throw error;
+      break;
+    }
+    all.push(...result.list);
+    offset = result.next;
+    if (offset !== null) onProgress?.(dedupe(all));
+  }
+  return dedupe(all);
+}
 
 /** Production has no /jigsaw/* routes (dev-only); they answer 404 there. */
 function isNotFound(error: unknown): boolean {
@@ -96,48 +125,45 @@ function mobileUnavailable(error: unknown): boolean {
  * display_name, display_kind, staff label and opt-out warning. `next` is a
  * numeric offset; stop only at null (guide section 9).
  */
-async function getAllMobileContacts(q?: string): Promise<Contact[]> {
-  const all: Contact[] = [];
-  let offset: number | null = 0;
-  for (let page = 0; offset !== null && page < MAX_PAGES; page += 1) {
-    const data: ContactsPage = await mobileApi.contacts({ q: q && q.length >= 2 ? q : undefined, limit: CONTACTS_PAGE_SIZE, offset });
-    all.push(...(data.results ?? []).map((c) => mapContact(c as ApiContact)));
-    offset = typeof data.next === 'number' ? data.next : null;
-  }
-  return dedupe(all);
+async function getAllMobileContacts(q?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
+  const query = q && q.length >= 2 ? q : undefined;
+  return pageThrough(async (offset) => {
+    const data: ContactsPage = await mobileApi.contacts({ q: query, limit: CONTACTS_PAGE_SIZE, offset });
+    return {
+      list: (data.results ?? []).map((c) => mapContact(c as ApiContact)),
+      next: typeof data.next === 'number' ? data.next : null,
+    };
+  }, onProgress);
 }
 
 /** Every ATS contact, page by page (offset paging), until no more come back. */
-async function getAllJigsawContacts(q?: string): Promise<Contact[]> {
-  const all: ApiContact[] = [];
-  for (let page = 0; page < MAX_PAGES; page += 1) {
-    const params = new URLSearchParams({
-      limit: String(CONTACTS_PAGE_SIZE),
-      offset: String(page * CONTACTS_PAGE_SIZE),
-    });
+async function getAllJigsawContacts(q?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
+  let loaded = 0;
+  return pageThrough(async (offset) => {
+    const params = new URLSearchParams({ limit: String(CONTACTS_PAGE_SIZE), offset: String(offset) });
     if (q && q.length >= 2) {
       params.set('q', q);
       params.set('search', q);
     }
     const data = await jigsaw<ContactListResponse>(`contacts/?${params.toString()}`);
     const list = data.results ?? [];
-    all.push(...list);
-    if (list.length < CONTACTS_PAGE_SIZE || (typeof data.count === 'number' && all.length >= data.count)) break;
-  }
-  return dedupe(all.map(mapContact));
+    loaded += list.length;
+    const done = list.length < CONTACTS_PAGE_SIZE || (typeof data.count === 'number' && loaded >= data.count);
+    return { list: list.map(mapContact), next: done ? null : offset + CONTACTS_PAGE_SIZE };
+  }, onProgress);
 }
 
 const liveContactService = {
   /** Lists ATS contacts; `query` searches server-side (name/number/email). */
-  async getContacts(query?: string): Promise<Contact[]> {
+  async getContacts(query?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
     const q = query?.trim();
     try {
-      return await getAllMobileContacts(q);
+      return await getAllMobileContacts(q, onProgress);
     } catch (error) {
       if (!mobileUnavailable(error)) throw error;
     }
     try {
-      return await getAllJigsawContacts(q);
+      return await getAllJigsawContacts(q, onProgress);
     } catch (error) {
       if (!isNotFound(error)) throw error;
       return getOrgContacts(q);

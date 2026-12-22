@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   CallForwarding,
@@ -6,6 +6,7 @@ import {
   isE164,
   normalizeForwardingNumber,
 } from '../../services/callForwardingService';
+import { accountCache } from '../../services/accountCache';
 import { colors, spacing } from '../../theme';
 import { formatPhone } from '../../utils/formatPhone';
 import { AppButton } from '../ui/AppButton';
@@ -37,8 +38,29 @@ export function CallForwardingSetting({ onNumberLoaded }: CallForwardingSettingP
     onNumberLoaded?.(value.number);
   }, [onNumberLoaded]);
 
+  /** Set once anything (cached or fresh) is on screen. */
+  const shown = useRef(false);
   const fetchSetting = useCallback(() => {
-    callForwardingService.get().then(apply).catch(() => setLoadFailed(true));
+    let fresh = false;
+    // The last saved value shows at once; the server's answer replaces it.
+    void accountCache.read<CallForwarding>('forwarding').then((cached) => {
+      if (!cached || fresh || shown.current) return;
+      shown.current = true;
+      apply(cached);
+    });
+    callForwardingService
+      .get()
+      .then((value) => {
+        fresh = true;
+        shown.current = true;
+        setLoadFailed(false);
+        apply(value);
+        void accountCache.write('forwarding', value);
+      })
+      // A failed refresh keeps a shown value; only an empty setting shows the error.
+      .catch(() => {
+        if (!shown.current) setLoadFailed(true);
+      });
   }, [apply]);
 
   useEffect(() => {
@@ -59,7 +81,9 @@ export function CallForwardingSetting({ onNumberLoaded }: CallForwardingSettingP
     setSaving(true);
     setError('');
     try {
-      apply(await callForwardingService.save(nextEnabled, normalized));
+      const value = await callForwardingService.save(nextEnabled, normalized);
+      apply(value);
+      void accountCache.write('forwarding', value);
     } catch (failure) {
       // Keep what the server last confirmed; never show a setting that was not saved.
       setEnabled(saved?.enabled ?? false);

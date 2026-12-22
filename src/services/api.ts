@@ -196,6 +196,28 @@ async function refreshAccessToken(): Promise<boolean> {
   return pending;
 }
 
+const READ_ATTEMPTS = 3;
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** True for responses worth asking again: rate limit, timeout or server error. */
+export function isTransientStatus(status: number): boolean {
+  return status === 408 || status === 429 || status >= 500;
+}
+
+async function fetchWithRetry(doFetch: () => Promise<Response>): Promise<Response> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const response = await doFetch();
+      if (!isTransientStatus(response.status) || attempt >= READ_ATTEMPTS) return response;
+      const retryAfter = Number(response.headers.get('Retry-After'));
+      await wait(Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter, 5) * 1000 : 700 * attempt);
+    } catch (error) {
+      if (attempt >= READ_ATTEMPTS) throw error;
+      await wait(700 * attempt);
+    }
+  }
+}
+
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
@@ -211,7 +233,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const generation = sessionGeneration;
-  let response = await doFetch();
+  // Reads are retried on a dropped connection, timeout, 429 or 5xx; writes never.
+  let response = method === 'GET' ? await fetchWithRetry(doFetch) : await doFetch();
   if (response.status === 401 && auth && generation === sessionGeneration) {
     if (await refreshAccessToken()) response = await doFetch();
     if (response.status === 401 && generation === sessionGeneration) await tokenStore.clear();

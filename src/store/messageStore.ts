@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { Contact, Conversation, Message, MessageChannel } from '../types';
 import { messageService } from '../services/messageService';
+import { accountCache } from '../services/accountCache';
 import { buildConversations, conversationId, messagePreview } from '../services/mappers';
 
 type LoadStatus = 'idle' | 'loading' | 'ready' | 'error';
@@ -36,6 +37,31 @@ function applyReadState(
   );
 }
 
+/** Conversations kept on the phone, shown at once on the next open. */
+const CACHED_CONVERSATIONS = 100;
+
+interface CachedInbox {
+  conversations: Conversation[];
+  messages: Record<string, Message[]>;
+  conversationContacts: Record<string, Contact>;
+}
+
+function saveInbox(state: CachedInbox) {
+  const conversations = [...state.conversations]
+    .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt))
+    .slice(0, CACHED_CONVERSATIONS);
+  const messages: Record<string, Message[]> = {};
+  const conversationContacts: Record<string, Contact> = {};
+  for (const c of conversations) {
+    // Only the latest few messages per thread; opening a thread loads the rest.
+    const list = (state.messages[c.id] ?? []).filter((m) => !m.id.startsWith('msg-local-'));
+    if (list.length) messages[c.id] = list.slice(-3);
+    const contact = state.conversationContacts[c.contactId];
+    if (contact) conversationContacts[c.contactId] = contact;
+  }
+  void accountCache.write<CachedInbox>('messages', { conversations, messages, conversationContacts });
+}
+
 export const useMessageStore = create<MessageState>((set, get) => ({
   status: 'idle',
   conversations: [],
@@ -45,7 +71,20 @@ export const useMessageStore = create<MessageState>((set, get) => ({
 
   load: async () => {
     if (get().status === 'loading') return;
+    const firstLoad = get().status === 'idle';
     set({ status: get().status === 'ready' ? 'ready' : 'loading' });
+    if (firstLoad) {
+      // The last inbox seen on this phone shows while the fresh one loads.
+      const cached = await accountCache.read<CachedInbox>('messages');
+      if (cached?.conversations?.length && get().status === 'loading') {
+        set((s) => ({
+          conversations: applyReadState(cached.conversations, s.readConversationIds),
+          messages: { ...cached.messages, ...s.messages },
+          conversationContacts: { ...cached.conversationContacts, ...s.conversationContacts },
+          status: 'ready',
+        }));
+      }
+    }
     try {
       const inbox = await messageService.getInbox();
       if (inbox.threads) {
@@ -59,6 +98,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
           }
           return { conversations: applyReadState(threads, s.readConversationIds), messages, status: 'ready' };
         });
+        saveInbox(get());
         return;
       }
       const messages: Record<string, Message[]> = {};
@@ -74,6 +114,7 @@ export const useMessageStore = create<MessageState>((set, get) => ({
         conversationContacts: { ...s.conversationContacts, ...inbox.contacts },
         status: 'ready',
       }));
+      saveInbox(get());
     } catch {
       if (get().status !== 'ready') set({ status: 'error' });
     }
