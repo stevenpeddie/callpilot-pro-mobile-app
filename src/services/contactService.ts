@@ -19,8 +19,9 @@ export interface ContactRecord {
   activity: ATSActivity[];
 }
 
-interface ContactListResponse {
-  results: ApiContact[];
+export interface ContactPage {
+  list: Contact[];
+  next: number | null;
   count: number;
 }
 
@@ -36,76 +37,10 @@ export interface ContactSyncJob {
   finished_at?: string | null;
 }
 
-/** Smaller pages answer faster, so the first contacts show sooner. */
-const CONTACTS_PAGE_SIZE = 200;
-/** Safety cap: 500 pages × 200 = 100k contacts. */
-const MAX_PAGES = 500;
+const CONTACTS_PAGE_SIZE = 50;
 
-/** Called with everything loaded so far, after each page. */
-export type ContactsProgress = (soFar: Contact[]) => void;
-
-/**
- * A later page failing keeps the contacts already loaded (the next refresh
- * tries again); only a failed first page is an error.
- */
-async function pageThrough(
-  fetchPage: (offset: number) => Promise<{ list: Contact[]; next: number | null }>,
-  onProgress?: ContactsProgress,
-): Promise<Contact[]> {
-  const all: Contact[] = [];
-  let offset: number | null = 0;
-  for (let page = 0; offset !== null && page < MAX_PAGES; page += 1) {
-    let result: { list: Contact[]; next: number | null };
-    try {
-      result = await fetchPage(offset);
-    } catch (error) {
-      if (page === 0) throw error;
-      break;
-    }
-    all.push(...result.list);
-    offset = result.next;
-    if (offset !== null) onProgress?.(dedupe(all));
-  }
-  return dedupe(all);
-}
-
-/** Production has no /jigsaw/* routes (dev-only); they answer 404 there. */
 function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
-}
-
-/**
- * Production contacts. Pages through every result (not just page 1) so all
- * companies and client contacts load and the counts match the CRM / ATS.
- */
-async function getOrgContacts(q?: string): Promise<Contact[]> {
-  const all: ApiOrgContact[] = [];
-  for (let page = 1; page <= MAX_PAGES; page += 1) {
-    const params = new URLSearchParams({ page: String(page), page_size: '200' });
-    if (q && q.length >= 2) params.set('search', q);
-    let data: unknown;
-    try {
-      data = await apiRequest<unknown>(`/contacts/?${params.toString()}`);
-    } catch (error) {
-      // Past the last page some APIs answer 404 instead of an empty list.
-      if (page > 1 && isNotFound(error)) break;
-      throw error;
-    }
-    const body = data as { results?: unknown[]; contacts?: unknown[]; next?: string | null; count?: number } | null;
-    const list = (Array.isArray(data) ? data : (body?.results ?? body?.contacts ?? [])) as ApiOrgContact[];
-    all.push(...list);
-    const total = body?.count;
-    if (Array.isArray(data) || list.length === 0 || body?.next === null) break;
-    if (typeof total === 'number' && all.length >= total) break;
-    if (!body?.next && list.length < 200) break;
-  }
-  return dedupe(all.map(mapOrgContact));
-}
-
-function dedupe(contacts: Contact[]): Contact[] {
-  const seen = new Map<string, Contact>();
-  for (const c of contacts) if (!seen.has(c.id)) seen.set(c.id, c);
-  return [...seen.values()];
 }
 
 /** Mobile directory metadata: real last completed sync and CRM record totals. */
@@ -120,54 +55,34 @@ function mobileUnavailable(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 403);
 }
 
-/**
- * Canonical mobile directory (M contacts/): deduplicated people with
- * display_name, display_kind, staff label and opt-out warning. `next` is a
- * numeric offset; stop only at null (guide section 9).
- */
-async function getAllMobileContacts(q?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
-  const query = q && q.length >= 2 ? q : undefined;
-  return pageThrough(async (offset) => {
-    const data: ContactsPage = await mobileApi.contacts({ q: query, limit: CONTACTS_PAGE_SIZE, offset });
-    return {
-      list: (data.results ?? []).map((c) => mapContact(c as ApiContact)),
-      next: typeof data.next === 'number' ? data.next : null,
-    };
-  }, onProgress);
-}
-
-/** Every ATS contact, page by page (offset paging), until no more come back. */
-async function getAllJigsawContacts(q?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
-  let loaded = 0;
-  return pageThrough(async (offset) => {
-    const params = new URLSearchParams({ limit: String(CONTACTS_PAGE_SIZE), offset: String(offset) });
-    if (q && q.length >= 2) {
-      params.set('q', q);
-      params.set('search', q);
-    }
-    const data = await jigsaw<ContactListResponse>(`contacts/?${params.toString()}`);
-    const list = data.results ?? [];
-    loaded += list.length;
-    const done = list.length < CONTACTS_PAGE_SIZE || (typeof data.count === 'number' && loaded >= data.count);
-    return { list: list.map(mapContact), next: done ? null : offset + CONTACTS_PAGE_SIZE };
-  }, onProgress);
+/** Fetch exactly one batch. Continuation is requested by the list's scroll handler. */
+async function getContactPage(query = '', offset = 0, kind = 'all'): Promise<ContactPage> {
+  try {
+    const data: ContactsPage = await mobileApi.contacts({ q: query || undefined, kind: kind as import('./mobileApi').ContactKindFilter, limit: CONTACTS_PAGE_SIZE, offset });
+    return { list: (data.results ?? []).map((c) => mapContact(c as ApiContact)), next: data.next, count: data.count };
+  } catch (error) {
+    if (!mobileUnavailable(error)) throw error;
+  }
+  const params = new URLSearchParams({ limit: String(CONTACTS_PAGE_SIZE), offset: String(offset), q: query });
+  if (kind !== 'all') params.set('kind', kind);
+  try {
+    const data = await jigsaw<{ results: ApiContact[]; next: number | null; count: number }>(`contacts/?${params}`);
+    return { list: (data.results ?? []).map(mapContact), next: data.next, count: data.count };
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
+  }
+  const orgParams = new URLSearchParams({ page: String(offset / CONTACTS_PAGE_SIZE + 1), page_size: String(CONTACTS_PAGE_SIZE), search: query });
+  if (kind === 'candidate') orgParams.set('origin', 'candidate');
+  if (kind === 'client') orgParams.set('origin', 'contact');
+  const data = await apiRequest<{ results: ApiOrgContact[]; next: string | null; count: number }>(`/contacts/?${orgParams}`);
+  return { list: (data.results ?? []).map(mapOrgContact), next: data.next ? offset + CONTACTS_PAGE_SIZE : null, count: data.count };
 }
 
 const liveContactService = {
-  /** Lists ATS contacts; `query` searches server-side (name/number/email). */
-  async getContacts(query?: string, onProgress?: ContactsProgress): Promise<Contact[]> {
-    const q = query?.trim();
-    try {
-      return await getAllMobileContacts(q, onProgress);
-    } catch (error) {
-      if (!mobileUnavailable(error)) throw error;
-    }
-    try {
-      return await getAllJigsawContacts(q, onProgress);
-    } catch (error) {
-      if (!isNotFound(error)) throw error;
-      return getOrgContacts(q);
-    }
+  getContactPage,
+  /** A bounded first batch for contact previews and caller enrichment. */
+  async getContacts(query?: string): Promise<Contact[]> {
+    return (await getContactPage(query?.trim())).list;
   },
 
   /** Count, real last completed sync time and CRM totals (null when not synced). */
@@ -254,6 +169,11 @@ const liveContactService = {
 };
 
 const mockContactService: typeof liveContactService = {
+  async getContactPage(query = '', offset = 0, kind = 'all') {
+    await mockDelay();
+    const rows = mockContacts.filter((c) => (kind === 'all' || c.category === kind) && (!query || `${c.name} ${c.phone} ${c.email ?? ''}`.toLowerCase().includes(query.toLowerCase())));
+    return { list: rows.slice(offset, offset + CONTACTS_PAGE_SIZE), next: offset + CONTACTS_PAGE_SIZE < rows.length ? offset + CONTACTS_PAGE_SIZE : null, count: rows.length };
+  },
   async getContacts(query?: string) {
     await mockDelay();
     const q = query?.trim().toLowerCase();

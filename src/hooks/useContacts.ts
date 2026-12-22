@@ -1,24 +1,7 @@
-import { keepPreviousData, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
 import { Contact } from '../types';
-import { accountCache } from '../services/accountCache';
 import { contactService } from '../services/contactService';
-
-/** Contacts kept on the phone for an instant list (the full book still loads). */
-const CACHED_CONTACTS = 2000;
-const fullListKey = ['contacts', ''] as const;
-
-/** Shows data without marking it fresh, so the network load still runs. */
-function showIfLarger(client: QueryClient, list: Contact[]) {
-  const current = client.getQueryData<Contact[]>(fullListKey);
-  if (!current || list.length > current.length) client.setQueryData(fullListKey, list, { updatedAt: 0 });
-}
-
-async function loadFullList(client: QueryClient): Promise<Contact[]> {
-  const list = await contactService.getContacts(undefined, (soFar) => showIfLarger(client, soFar));
-  void accountCache.write('contacts', list.slice(0, CACHED_CONTACTS));
-  return list;
-}
 
 export function useDebouncedValue<T>(value: T, delayMs = 300): T {
   const [debounced, setDebounced] = useState(value);
@@ -29,30 +12,23 @@ export function useDebouncedValue<T>(value: T, delayMs = 300): T {
   return debounced;
 }
 
-/** ATS contacts; `search` is forwarded to the API (server-side search). */
-export function useContacts(search?: string, enabled = true) {
+/** One page on entry; further pages load only when requested by scrolling. */
+export function useContacts(search?: string, enabled = true, kind = 'all') {
   const query = search?.trim() ?? '';
-  const client = useQueryClient();
-  const full = !query;
-
-  // The last list seen on this phone shows at once while the fresh one loads.
-  useEffect(() => {
-    if (!full || !enabled || client.getQueryData(fullListKey)) return;
-    let active = true;
-    void accountCache.read<Contact[]>('contacts').then((cached) => {
-      if (active && cached?.length && !client.getQueryData(fullListKey)) showIfLarger(client, cached);
-    });
-    return () => {
-      active = false;
-    };
-  }, [client, enabled, full]);
-
-  return useQuery({
-    queryKey: ['contacts', query.toLowerCase()],
-    queryFn: () => (full ? loadFullList(client) : contactService.getContacts(query)),
-    placeholderData: keepPreviousData,
+  const resource = useInfiniteQuery({
+    queryKey: ['contacts', query, kind],
+    queryFn: ({ pageParam }) => contactService.getContactPage(query, pageParam, kind),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.next,
     enabled,
   });
+  const data = useMemo(() => {
+    if (!resource.data) return undefined;
+    const rows = new Map<string, Contact>();
+    for (const page of resource.data.pages) for (const contact of page.list) rows.set(contact.id, contact);
+    return [...rows.values()];
+  }, [resource.data]);
+  return { ...resource, data, count: resource.data?.pages[0]?.count };
 }
 
 export function useContact(id: string | undefined): Contact | undefined {

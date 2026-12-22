@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CallListItem } from '../../components/calls/CallListItem';
 import { VoicemailCard } from '../../components/calls/VoicemailCard';
@@ -55,6 +55,7 @@ export default function CallsScreen() {
   const voicemails = useCallStore((s) => s.voicemails);
   const callContacts = useCallStore((s) => s.callContacts);
   const hasMore = useCallStore((s) => s.nextCallsOffset !== null);
+  const moreError = useCallStore((s) => s.loadMoreCallsError);
   const loadingMore = useCallStore((s) => s.loadingMoreCalls);
   const load = useCallStore((s) => s.load);
   const loadMore = useCallStore((s) => s.loadMoreCalls);
@@ -194,21 +195,12 @@ export default function CallsScreen() {
         initialNumToRender={12}
         maxToRenderPerBatch={12}
         windowSize={7}
-        onEndReached={() => void loadMore()}
+        onEndReached={() => { if (hasMore && !loadingMore && !moreError) void loadMore(); }}
         onEndReachedThreshold={0.5}
-        ListFooterComponent={
-          hasMore ? (
-            <View style={styles.more}>
-              <AppButton
-                label="Load older calls"
-                onPress={() => void loadMore()}
-                loading={loadingMore}
-                variant="secondary"
-                compact
-              />
-            </View>
-          ) : undefined
-        }
+        ListFooterComponent={loadingMore ? <ActivityIndicator accessibilityLabel="Loading older calls" /> : moreError ? (
+          <View style={styles.more}><AppText>{moreError}</AppText><AppButton label="Retry" onPress={() => void loadMore()} variant="secondary" compact /></View>
+        ) : undefined}
+
         keyExtractor={(row) => row.key}
         contentContainerStyle={styles.callListContent}
         showsVerticalScrollIndicator={false}
