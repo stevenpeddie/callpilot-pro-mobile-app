@@ -198,6 +198,10 @@ export default function ActiveCallScreen() {
 
       {/* Controls */}
       <View style={styles.controls}>
+        <View style={styles.transferAction}>
+          <AppButton label="Transfer call" accessibilityLabel="Transfer this call to a colleague or outside number" iconLeft={<ArrowRightLeft size={20} color={colors.onAccent} />} onPress={() => setTransferOpen(true)} disabled={!connected || Boolean(transferredTo)} fullWidth compact />
+          {!connected ? <AppText variant="supporting" align="center">Available when the call connects</AppText> : null}
+        </View>
         <Animated.View
           entering={rise(170)}
           style={styles.controlRow}
@@ -243,11 +247,6 @@ export default function ActiveCallScreen() {
             label="Hold"
             active={isOnHold}
             onPress={toggleHold}
-          />
-          <CallControlButton
-            icon={<ArrowRightLeft size={22} color={colors.textPrimary} />}
-            label="Transfer"
-            onPress={() => setTransferOpen(true)}
           />
           <CallControlButton
             icon={<Pencil size={22} color={colors.textPrimary} />}
@@ -301,6 +300,9 @@ export default function ActiveCallScreen() {
 
       <TransferSheet
         visible={transferOpen}
+        key={`${activeCall.startedAt}:${activeCall.phoneNumber}`}
+        phoneNumber={activeCall.phoneNumber}
+        connected={connected}
         onClose={() => setTransferOpen(false)}
         onTransferred={(name) => {
           setTransferOpen(false);
@@ -430,9 +432,10 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   controls: {
-    paddingVertical: spacing.xl,
-    gap: spacing.lg,
+    paddingVertical: spacing.md,
+    gap: spacing.md,
   },
+  transferAction: { paddingHorizontal: spacing.xl, gap: spacing.xs },
   controlRow: {
     flexDirection: 'row',
     justifyContent: 'center',
