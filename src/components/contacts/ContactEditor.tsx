@@ -7,6 +7,7 @@ import { feedback } from '../../services/feedback';
 import { ACCENT, colors, fontFamily, radius, spacing } from '../../theme';
 import { initials } from '../../utils/contactDisplay';
 import { contactChanges, contactFormError, FIELD_LABEL, socialName, socialUrl, tidyField, type ContactField, type ContactForm } from '../../utils/contactEdit';
+import { staffFormError } from '../../services/staffService';
 import { AppButton } from '../ui/AppButton';
 import { AppText } from '../ui/AppText';
 import { Avatar } from '../ui/Avatar';
@@ -22,6 +23,8 @@ interface ContactEditorProps {
   initial: ContactForm;
   /** Edit only: a client's company shows as Client Name. */
   initialKind?: NewContactKind;
+  /** Our own team: no company, social media or address. */
+  staff?: boolean;
   onClose: () => void;
   /** Rejects with a readable message when CallPilot did not save it. */
   onSave: (form: ContactForm, kind: NewContactKind) => Promise<void>;
@@ -57,7 +60,7 @@ export function ContactEditor({ visible, onClose, ...rest }: ContactEditorProps)
   );
 }
 
-function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onDelete }: Omit<ContactEditorProps, 'visible'>) {
+function Editor({ mode, initial, initialKind = 'candidate', staff = false, onClose, onSave, onDelete }: Omit<ContactEditorProps, 'visible'>) {
   const insets = useSafeAreaInsets();
   const [form, setForm] = useState(initial);
   const [kind, setKind] = useState<NewContactKind>(initialKind);
@@ -103,7 +106,7 @@ function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onD
 
   const save = async () => {
     if (saving) return;
-    const problem = contactFormError(form, mode === 'edit' ? initial : undefined);
+    const problem = (staff ? staffFormError : contactFormError)(form, mode === 'edit' ? initial : undefined);
     if (problem) {
       if (problem.field === 'mobile' && !open.mobile) add('mobile');
       fail(problem);
@@ -169,7 +172,7 @@ function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onD
       <View style={{ paddingTop: insets.top }}>
         <View style={styles.header}>
           <AppButton label="Cancel" variant="secondary" compact onPress={onClose} disabled={saving} style={styles.headerButton} />
-          <AppText style={styles.title}>{mode === 'edit' ? 'Edit Contact' : 'New Contact'}</AppText>
+          <AppText style={styles.title}>{staff ? 'Edit Staff' : mode === 'edit' ? 'Edit Contact' : 'New Contact'}</AppText>
           <AppButton label="Save" compact onPress={() => void save()} loading={saving} disabled={!dirty} style={styles.headerButton} />
         </View>
         <BrandBorder />
@@ -194,16 +197,16 @@ function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onD
           </Animated.View>
         ) : null}
 
-        <View style={styles.group}>{NAME.map((key, index) => field(key, index > 0))}</View>
+        <View style={styles.group}>{NAME.filter((key) => !staff || key !== 'company').map((key, index) => field(key, index > 0))}</View>
 
         <View style={styles.group}>
           {open.mobile ? field('mobile', false, 'mobile') : addRow('mobile', 'Add Mobile', false)}
           {open.workPhone ? field('workPhone', true, 'workPhone') : addRow('workPhone', 'Add Office Number', true)}
           {open.email ? field('email', true, 'email') : addRow('email', 'Add Email', true)}
-          {open.social ? field('social', true, 'social') : addRow('social', 'Add Social Media', true)}
+          {staff ? null : open.social ? field('social', true, 'social') : addRow('social', 'Add Social Media', true)}
         </View>
 
-        <View style={styles.group}>
+        {staff ? null : <View style={styles.group}>
           {open.address ? (
             <>
               <View style={styles.row}>
@@ -215,9 +218,9 @@ function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onD
           ) : (
             addRow('address', 'Add Address', false)
           )}
-        </View>
+        </View>}
 
-        <View style={[styles.group, styles.noteGroup]}>
+        {staff ? null : <View style={[styles.group, styles.noteGroup]}>
           <AppText style={styles.addLabel}>Add Note</AppText>
           <TextInput
             value={form.note}
@@ -230,7 +233,7 @@ function Editor({ mode, initial, initialKind = 'candidate', onClose, onSave, onD
             accessibilityLabel="Note"
             style={styles.note}
           />
-        </View>
+        </View>}
 
         <View style={styles.sync}>
           <View style={styles.syncDot} />

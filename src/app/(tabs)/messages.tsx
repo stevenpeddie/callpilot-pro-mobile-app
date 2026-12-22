@@ -8,17 +8,17 @@ import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { ConnectionGrid, CONNECTIONS_QUERY } from '../../components/messages/ConnectionGrid';
 import { ConversationListItem } from '../../components/messages/ConversationListItem';
-import { AppButton } from '../../components/ui/AppButton';
+import { AppText } from '../../components/ui/AppText';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
-import { listEnter, listLayout, newItemEnter } from '../../components/ui/motion';
+import { listEnter, listLayout, newItemEnter, PressableScale } from '../../components/ui/motion';
 import { useContacts } from '../../hooks/useContacts';
 import { connectionService } from '../../services/connectionService';
 import { mergeConversationsByContact } from '../../services/mappers';
 import { useMessageStore } from '../../store/messageStore';
-import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, colors, spacing } from '../../theme';
+import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, colors, fontFamily, spacing } from '../../theme';
 
 type MessagesTab = 'all' | 'whatsapp' | 'sms' | 'email' | 'other';
 
@@ -93,14 +93,12 @@ export default function MessagesScreen() {
         <SegmentedTabs tabs={connections.length > 0 ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
       {connections.length > 0 && tab !== 'other' ? (
-        <AppButton
-          label="Connect To"
-          iconLeft={<Plus size={18} color={colors.onAccent} strokeWidth={2.6} />}
-          onPress={() => setTab('other')}
-          fullWidth
-          compact
-          style={styles.connect}
-        />
+        <PressableScale accessibilityRole="button" onPress={() => setTab('other')} hitSlop={8} scaleTo={0.95} style={styles.connect}>
+          <Plus size={14} color={colors.onAccent} strokeWidth={2.8} />
+          <AppText style={styles.connectText} color={colors.onAccent}>
+            Connect To
+          </AppText>
+        </PressableScale>
       ) : null}
       {tab === 'other' ? (
         <ConnectionGrid connections={connections} />
@@ -154,9 +152,21 @@ export default function MessagesScreen() {
 
 const styles = StyleSheet.create({
   connect: {
-    alignSelf: 'auto',
-    marginHorizontal: 20,
-    marginBottom: spacing.sm,
+    alignSelf: 'flex-end',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 30,
+    paddingHorizontal: 12,
+    marginRight: 20,
+    marginBottom: spacing.xs,
+    borderRadius: 15,
+    backgroundColor: ACCENT.aiBlue,
+  },
+  connectText: {
+    fontFamily: fontFamily.bold,
+    fontSize: 12.5,
+    lineHeight: 17,
   },
   tabs: {
     paddingHorizontal: 20,

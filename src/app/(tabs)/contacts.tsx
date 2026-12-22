@@ -3,8 +3,10 @@ import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { ContactEditor } from '../../components/contacts/ContactEditor';
 import { ContactListItem } from '../../components/contacts/ContactListItem';
 import { ContactsFilter, FilterChips } from '../../components/contacts/FilterChips';
+import { StaffList } from '../../components/contacts/StaffList';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { AppText } from '../../components/ui/AppText';
@@ -16,6 +18,8 @@ import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts, useDebouncedValue } from '../../hooks/useContacts';
 import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { feedback } from '../../services/feedback';
+import type { Colleague } from '../../services/callService';
+import { staffService, staffToForm } from '../../services/staffService';
 import { contactService } from '../../services/contactService';
 import { colors, fontFamily, layout } from '../../theme';
 import { Contact } from '../../types';
@@ -71,6 +75,15 @@ export default function ContactsScreen() {
       .finally(() => setSyncing(false));
   };
 
+  // The phone system's staff list; without one, Staff shows the CRM / ATS records.
+  const [editingStaff, setEditingStaff] = useState<Colleague | null>(null);
+  const { data: staff = [] } = useQuery({
+    queryKey: ['call-colleagues'],
+    queryFn: () => staffService.list(),
+    enabled: tab === 'staff',
+    retry: 1,
+  });
+
   const sections = useMemo(() => buildSections(contacts ?? []), [contacts]);
   const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
   // Position of each row in the whole list, for the 30 ms stagger.
@@ -108,7 +121,14 @@ export default function ContactsScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <FilterChips value={tab} onChange={changeTab} />
-      {isLoading && !contacts ? (
+      {tab === 'staff' && staff.length > 0 ? (
+        <StaffList
+          staff={staff}
+          search={search}
+          onEdit={setEditingStaff}
+          onCall={(name, number) => startCall(number, { id: '', name, phone: number, category: 'staff', isFavourite: false })}
+        />
+      ) : isLoading && !contacts ? (
         <LoadingState label="Loading contacts…" />
       ) : isError && !contacts?.length ? (
         <ErrorState description="Could not load your ATS contacts." onRetry={() => void refetch()} />
@@ -166,6 +186,20 @@ export default function ContactsScreen() {
           )}
         />
       )}
+      {editingStaff ? (
+        <ContactEditor
+          visible
+          staff
+          mode="edit"
+          initial={staffToForm(editingStaff)}
+          onClose={() => setEditingStaff(null)}
+          onSave={async (form) => {
+            await staffService.update(editingStaff, form);
+            feedback.success();
+            await queryClient.invalidateQueries({ queryKey: ['call-colleagues'] });
+          }}
+        />
+      ) : null}
     </ScreenContainer>
   );
 }

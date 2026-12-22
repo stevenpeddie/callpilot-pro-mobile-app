@@ -73,7 +73,7 @@ export function TransferSheet({ visible, phoneNumber, connected, onClose, onTran
     <Modal visible={visible} transparent animationType="slide" onRequestClose={() => { if (!busy) onClose(); }}>
       <KeyboardAvoidingView style={styles.backdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
         <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.lg }]}>
-          <AppText variant="cardTitle">Transfer To</AppText>
+          <AppText variant="cardTitle">Transfer To Staff</AppText>
           <ScrollView style={styles.content} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.contentInner}>
             {choosing ? <>
               {!connected ? <AppText variant="supporting">Ready when your call connects.</AppText> : null}
