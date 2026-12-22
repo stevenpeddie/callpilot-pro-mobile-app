@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, SectionList, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ContactListItem } from '../../components/contacts/ContactListItem';
 import { ContactsFilter, FilterChips } from '../../components/contacts/FilterChips';
@@ -13,34 +13,16 @@ import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
-import { useContacts } from '../../hooks/useContacts';
+import { useContacts, useDebouncedValue } from '../../hooks/useContacts';
 import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { feedback } from '../../services/feedback';
 import { contactService } from '../../services/contactService';
 import { colors, fontFamily, layout } from '../../theme';
 import { Contact } from '../../types';
-import { buildSections, cleanName, companyName } from '../../utils/contactDisplay';
+import { buildSections } from '../../utils/contactDisplay';
 
 /** queued / running sync jobs are in progress (guide section 12). */
 const isSyncActive = (status?: string) => status === 'queued' || status === 'running';
-
-function normalise(text: string): string {
-  return text.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
-}
-
-function matchesSearch(contact: Contact, q: string): boolean {
-  const digits = q.replace(/[^\d]/g, '');
-  const name = normalise(cleanName(contact.name));
-  const company = companyName(contact.company);
-  return (
-    name.includes(q) ||
-    // "joh smi" matches "John Smith"
-    q.split(/\s+/).every((word) => name.includes(word)) ||
-    (digits.length >= 3 && contact.phone.replace(/[^\d]/g, '').includes(digits)) ||
-    Boolean(contact.email && normalise(contact.email).includes(q)) ||
-    Boolean(company && normalise(company).includes(q))
-  );
-}
 
 export default function ContactsScreen() {
   const router = useRouter();
@@ -50,9 +32,8 @@ export default function ContactsScreen() {
   // scrolling show rows straight away.
   const [rowsEnter, setRowsEnter] = useState(true);
 
-  // The whole ATS book is loaded (every page), so search filters instantly
-  // as you type and the tab counts match the CRM / ATS.
-  const { data: contacts, isLoading, isError, refetch } = useContacts();
+  const debouncedSearch = useDebouncedValue(search);
+  const { data: contacts, count, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = useContacts(debouncedSearch, true, tab);
   const { startCall } = useCommunications();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -90,15 +71,7 @@ export default function ContactsScreen() {
       .finally(() => setSyncing(false));
   };
 
-  const filtered = useMemo(() => {
-    let list = contacts ?? [];
-    if (tab !== 'all') list = list.filter((c) => c.category === tab);
-    const q = normalise(search.trim());
-    if (!q) return list;
-    return list.filter((c) => matchesSearch(c, q));
-  }, [contacts, tab, search]);
-
-  const sections = useMemo(() => buildSections(filtered), [filtered]);
+  const sections = useMemo(() => buildSections(contacts ?? []), [contacts]);
   const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
   // Position of each row in the whole list, for the 30 ms stagger.
   const rowIndex = useMemo(() => {
@@ -130,13 +103,7 @@ export default function ContactsScreen() {
   );
 
   const syncRunning = syncing || isSyncActive(syncJob?.status);
-  const countText = search.trim()
-    ? visibleCount === 1
-      ? '1 result'
-      : `${visibleCount.toLocaleString('en-GB')} results`
-    : visibleCount === 1
-      ? '1 contact'
-      : `${visibleCount.toLocaleString('en-GB')} contacts`;
+  const countText = `${visibleCount.toLocaleString('en-GB')} of ${(count ?? visibleCount).toLocaleString('en-GB')} ${search.trim() ? 'results' : 'contacts'}`;
 
   return (
     <ScreenContainer header={header} padded={false}>
@@ -156,6 +123,11 @@ export default function ContactsScreen() {
           keyboardShouldPersistTaps="handled"
           onScrollBeginDrag={() => setRowsEnter(false)}
           initialNumToRender={16}
+          onEndReached={() => { if (hasNextPage && !isFetching && !isFetchNextPageError) void fetchNextPage(); }}
+          onEndReachedThreshold={0.5}
+          refreshing={isFetching && !isFetchingNextPage}
+          onRefresh={() => void refetch()}
+          ListFooterComponent={isFetchingNextPage ? <ActivityIndicator accessibilityLabel="Loading more contacts" /> : isFetchNextPageError ? <ErrorState description="Could not load more contacts." onRetry={() => void fetchNextPage()} /> : undefined}
           ListHeaderComponent={
             <View style={styles.countRow}>
               <AppText variant="caption" numberOfLines={1} style={styles.countText} accessibilityLiveRegion="polite">

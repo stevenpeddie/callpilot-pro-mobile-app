@@ -106,6 +106,7 @@ interface CallState {
   /** Offset of the next older page; null when everything is loaded. */
   nextCallsOffset: number | null;
   loadingMoreCalls: boolean;
+  loadMoreCallsError: string;
 
   /** Shows the saved calls, then refreshes the newest page in the background. */
   load: () => Promise<void>;
@@ -274,6 +275,7 @@ export const useCallStore = create<CallState>((set, get) => {
     callContacts: {},
     nextCallsOffset: null,
     loadingMoreCalls: false,
+    loadMoreCallsError: '',
 
     voipStatus: voipSupported ? 'offline' : 'unavailable',
     voipDetail: undefined,
@@ -352,7 +354,7 @@ export const useCallStore = create<CallState>((set, get) => {
       const offset = get().nextCallsOffset;
       if (offset === null || get().loadingMoreCalls) return;
       const generation = historyGeneration;
-      set({ loadingMoreCalls: true });
+      set({ loadingMoreCalls: true, loadMoreCallsError: '' });
       try {
         const page = await callService.getCalls(offset);
         // Signed out, or the list started again, while this page was loading.
@@ -364,6 +366,7 @@ export const useCallStore = create<CallState>((set, get) => {
         }));
       } catch (error) {
         console.warn('[calls] older calls failed:', error);
+        if (generation === historyGeneration) set({ loadMoreCallsError: 'Could not load older calls. Try again.' });
       } finally {
         if (generation === historyGeneration) set({ loadingMoreCalls: false });
       }
@@ -375,7 +378,7 @@ export const useCallStore = create<CallState>((set, get) => {
       pagingStarted = false;
       set({
         status: 'idle', calls: [], voicemails: [], callContacts: {}, dialedNumber: '',
-        nextCallsOffset: null, loadingMoreCalls: false,
+        nextCallsOffset: null, loadingMoreCalls: false, loadMoreCallsError: '',
       });
       void callHistoryCache.clear();
     },

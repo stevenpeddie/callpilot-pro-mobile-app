@@ -52,26 +52,22 @@ const liveCallService = {
     try {
       return await getMobileCalls(offset);
     } catch (error) {
-      if (offset > 0 || !(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+      if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
     }
-    const [all, missed] = await Promise.all([
-      apiRequest<unknown>('/voice/api/calls/'),
-      apiRequest<unknown>('/voice/api/calls/?filter=missed').catch(() => null),
-    ]);
-    const missedIds = new Set(listFrom<ApiCall>(missed, 'calls').map((c) => c.uid));
+    const all = await apiRequest<{ calls: ApiCall[]; next: number | null }>(`/voice/api/calls/?offset=${offset}&limit=50`);
     const contacts: Record<string, Contact> = {};
     // The server excludes AI screening calls; this is a second guard.
     const listed = listFrom<ApiCall>(all, 'calls').filter((apiCall) => !isAiScreeningCall(apiCall.source));
     const calls = listed.map((apiCall) => {
       // A staff number is never linked to a candidate or client record.
-      if (apiCall.is_internal) return mapCall({ ...apiCall, contact: null, contact_uid: null }, missedIds.has(apiCall.uid));
+      if (apiCall.is_internal) return mapCall({ ...apiCall, contact: null, contact_uid: null }, ['missed', 'no_answer'].includes(apiCall.status));
       if (apiCall.contact?.uid) {
         contacts[apiCall.contact.uid] = mapContact(apiCall.contact);
       }
-      return mapCall(apiCall, missedIds.has(apiCall.uid));
+      return mapCall(apiCall, ['missed', 'no_answer'].includes(apiCall.status));
     });
     calls.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    return { calls, contacts, next: null };
+    return { calls, contacts, next: nextOffset(all.next, offset, all.calls?.length ?? 0) };
   },
 
   async getVoicemails(): Promise<Voicemail[]> {

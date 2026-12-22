@@ -42,17 +42,26 @@ function contactService(pages) {
 }
 const people = (from, n) => Array.from({ length: n }, (_, i) => ({ id: `p${from + i}` }));
 
-test('contacts show page by page, and a later failed page keeps what loaded', async () => {
+test('contacts fetch one batch and request the next batch only on demand', async () => {
   const { service, asked } = contactService([
-    { results: people(0, 200), next: 200 },
-    { results: people(200, 200), next: 400 },
+    { results: people(0, 50), next: 50, count: 101 },
+    { results: people(50, 50), next: 100, count: 101 },
     new ApiError(502),
+    { results: people(100, 1), next: null, count: 101 },
   ]);
-  const progress = [];
-  const list = await service.getContacts(undefined, (soFar) => progress.push(soFar.length));
-  assert.equal(list.length, 400);
-  assert.deepEqual(progress, [200, 400]);
-  assert.deepEqual(asked, [0, 200, 400]);
+  const first = await service.getContactPage();
+  assert.equal(first.list.length, 50);
+  assert.equal(first.next, 50);
+  assert.deepEqual(asked, [0]);
+  const second = await service.getContactPage('', first.next);
+  assert.equal(second.list.length, 50);
+  assert.deepEqual(asked, [0, 50]);
+  await assert.rejects(service.getContactPage('', second.next), /502/);
+  assert.equal(first.list.length + second.list.length, 100);
+  const last = await service.getContactPage('', second.next);
+  assert.equal(last.list.length, 1);
+  assert.equal(last.next, null);
+  assert.deepEqual(asked, [0, 50, 100, 100]);
 });
 
 test('a failed first contacts page is still an error', async () => {
@@ -126,4 +135,19 @@ test('writes are never retried', async () => {
   const { apiRequest, calls } = api([503, 200]);
   await assert.rejects(apiRequest('/x/', { method: 'POST', body: {}, auth: false }), /503/);
   assert.equal(calls.length, 1);
+});
+
+test('legacy call history fallback honours continuation without downloading a second missed list', async () => {
+  const asked = [];
+  const calls = load('src/services/callService.ts', {
+    './api': { ApiError, apiRequest: async (url) => { asked.push(url); return { calls: [{ uid: 'a', status: 'missed' }], next: 50 }; } },
+    './config': { SERVICE_MODE: 'live' },
+    './mobileApi': { mobileApi: { calls: async () => { throw new ApiError(404); } } },
+    '../utils/callKind': { isAiScreeningCall: () => false },
+    '../utils/callPaging': { nextOffset: (value) => value },
+    './mappers': { mapCall: row => ({ id: row.uid, timestamp: '2026-01-01' }) },
+  }).callService;
+  assert.equal((await calls.getCalls()).next, 50);
+  assert.equal((await calls.getCalls(50)).calls.length, 1);
+  assert.deepEqual(asked, ['/voice/api/calls/?offset=0&limit=50', '/voice/api/calls/?offset=50&limit=50']);
 });
