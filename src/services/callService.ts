@@ -1,34 +1,38 @@
 import { Call, Contact, Voicemail } from '../types';
-import type { CallSearchResult } from './mobileApi';
 import { mockCalls, mockVoicemails } from '../data/mockCalls';
 import { ApiError, apiRequest } from './api';
 import { mobileApi } from './mobileApi';
 import { SERVICE_MODE, mockDelay } from './config';
 import { isAiScreeningCall } from '../utils/callKind';
+import { nextOffset } from '../utils/callPaging';
 import { ApiCall, ApiContact, ApiVoicemail, mapCall, mapContact, mapMobileCall, mapVoicemail } from './mappers';
 
-/** Mobile call history (guide section 13): pages of 50, up to 200 calls. */
-async function getMobileCalls(): Promise<CallHistory> {
-  const calls: Call[] = [];
+/** One page of the mobile call history (guide section 13), 50 calls at most. */
+async function getMobileCalls(offset: number): Promise<CallHistory> {
+  const data = await mobileApi.calls({ period: 'all', offset });
+  const results = data.results ?? [];
   const contacts: Record<string, Contact> = {};
-  let offset: number | null = 0;
-  for (let page = 0; offset !== null && page < 4; page += 1) {
-    const data: { results: CallSearchResult[]; next: number | null } = await mobileApi.calls({ period: 'all', offset });
-    for (const c of data.results ?? []) {
-      calls.push(mapMobileCall(c));
-      if (c.contact?.uid && !c.contact.is_staff) contacts[c.contact.uid] = mapContact(c.contact as ApiContact);
-    }
-    offset = typeof data.next === 'number' ? data.next : null;
+  for (const c of results) {
+    if (c.contact?.uid && !c.contact.is_staff) contacts[c.contact.uid] = mapContact(c.contact as ApiContact);
   }
-  calls.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-  return { calls, contacts };
+  return { calls: results.map(mapMobileCall), contacts, next: nextOffset(data.next, offset, results.length) };
 }
 
 export interface CallHistory {
   calls: Call[];
   /** Contacts embedded in the call payloads, keyed by id. */
   contacts: Record<string, Contact>;
+  /** Offset of the next (older) page; null when there is nothing older. */
+  next: number | null;
 }
+
+export interface Colleague {
+  uid: string;
+  name: string;
+  extension?: string;
+}
+
+export type TransferTarget = { extension_uid: string } | { number: string };
 
 /** Accepts `{ <key>: [...] }`, DRF `{ results: [...] }` or a bare array. */
 function listFrom<T>(payload: unknown, key: string): T[] {
@@ -43,11 +47,12 @@ function listFrom<T>(payload: unknown, key: string): T[] {
 }
 
 const liveCallService = {
-  async getCalls(): Promise<CallHistory> {
+  /** Newest calls first, one page at a time. */
+  async getCalls(offset = 0): Promise<CallHistory> {
     try {
-      return await getMobileCalls();
+      return await getMobileCalls(offset);
     } catch (error) {
-      if (!(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
+      if (offset > 0 || !(error instanceof ApiError && (error.status === 404 || error.status === 403))) throw error;
     }
     const [all, missed] = await Promise.all([
       apiRequest<unknown>('/voice/api/calls/'),
@@ -66,7 +71,7 @@ const liveCallService = {
       return mapCall(apiCall, missedIds.has(apiCall.uid));
     });
     calls.sort((a, b) => b.timestamp.localeCompare(a.timestamp));
-    return { calls, contacts };
+    return { calls, contacts, next: null };
   },
 
   async getVoicemails(): Promise<Voicemail[]> {
@@ -82,23 +87,36 @@ const liveCallService = {
     );
   },
 
-  /** Transfers the active call to an outside number (dashboard parity). */
-  async transferToNumber(number: string): Promise<void> {
-    await apiRequest('/voice/api/transfer/', { method: 'POST', body: { number } });
+  /** Colleagues the active call can be transferred to (same list as the dashboard). */
+  async getColleagues(): Promise<Colleague[]> {
+    const data = await apiRequest<unknown>('/voice/api/colleagues/');
+    return listFrom<Colleague>(data, 'colleagues');
+  },
+
+  /** Transfers the signed-in user's active call; the server ends this leg. */
+  async transfer(target: TransferTarget): Promise<void> {
+    await apiRequest('/voice/api/transfer/', { method: 'POST', body: target });
   },
 };
 
 const mockCallService: typeof liveCallService = {
   async getCalls() {
     await mockDelay();
-    return { calls: mockCalls, contacts: {} };
+    return { calls: mockCalls, contacts: {}, next: null };
   },
   async getVoicemails() {
     await mockDelay();
     return mockVoicemails;
   },
   async markVoicemailRead() {},
-  async transferToNumber() {
+  async getColleagues() {
+    await mockDelay();
+    return [
+      { uid: 'mock-colleague-1', name: 'Priya Shah', extension: '102' },
+      { uid: 'mock-colleague-2', name: 'Tom Baker', extension: '103' },
+    ];
+  },
+  async transfer() {
     await mockDelay(300);
   },
 };

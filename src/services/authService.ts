@@ -68,6 +68,11 @@ const liveAuthService = {
     return user;
   },
 
+  /** The saved profile, with no network: lets the app open at once. */
+  async cachedSessionUser(): Promise<User | null> {
+    return (await tokenStore.load()) ? tokenStore.getCachedUser() : null;
+  },
+
   async restoreSession(): Promise<User | null> {
     if (!(await tokenStore.load())) return null;
     try { return await liveAuthService.fetchSessionUser(); }
@@ -110,6 +115,7 @@ const mockAuthService: typeof liveAuthService = {
   async login(email, _password) { await mockDelay(700); if (!email.includes('@')) throw new Error('Enter a valid work email'); return { otpRequired: true }; },
   async verifyOtp(_email, code) { await mockDelay(600); if (code !== MOCK_OTP) throw new Error(`That code is not right. Use ${MOCK_OTP} in mock mode.`); },
   async fetchSessionUser() { await mockDelay(200); return mockUser; },
+  async cachedSessionUser() { return null; },
   async restoreSession() { return null; },
   async logout() {},
   async signOutOtherDevices() { await mockDelay(800); },

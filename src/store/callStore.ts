@@ -10,6 +10,7 @@ import {
   Contact,
   Voicemail,
 } from '../types';
+import { callHistoryCache } from '../services/callHistoryCache';
 import { callService } from '../services/callService';
 import {
   CallChannel,
@@ -28,6 +29,7 @@ import { mobileCallService } from '../services/mobileCallService';
 import { notificationService } from '../services/notificationService';
 
 import { contactSubtitle } from '../utils/contactDisplay';
+import { appendOlder, mergeLatest } from '../utils/callPaging';
 import { formatUk } from '../utils/formatPhone';
 
 /** Expo Go and web have no native WebRTC SDK, so they use the browser-SDK bridge. */
@@ -101,7 +103,15 @@ interface CallState {
 
   dialedNumber: string;
 
+  /** Offset of the next older page; null when everything is loaded. */
+  nextCallsOffset: number | null;
+  loadingMoreCalls: boolean;
+
+  /** Shows the saved calls, then refreshes the newest page in the background. */
   load: () => Promise<void>;
+  loadMoreCalls: () => Promise<void>;
+  /** Forgets this account's call history, in memory and on the phone. */
+  resetHistory: () => void;
   markVoicemailRead: (id: string) => void;
 
   /** Connects the VoIP client (after sign-in). */
@@ -146,6 +156,11 @@ function buildActiveCall(
 let voipInitialised = false;
 /** Bumped whenever a call ends, so a call still being placed knows it was ended. */
 let callGeneration = 0;
+/** Bumped on sign-out, so a late response never lands in the next account. */
+let historyGeneration = 0;
+let loadingHistory: Promise<void> | null = null;
+/** False until the first live page has set the paging position. */
+let pagingStarted = false;
 
 export const useCallStore = create<CallState>((set, get) => {
   /** Appends the finished call to local history and clears call state. */
@@ -257,6 +272,8 @@ export const useCallStore = create<CallState>((set, get) => {
     calls: [],
     voicemails: [],
     callContacts: {},
+    nextCallsOffset: null,
+    loadingMoreCalls: false,
 
     voipStatus: voipSupported ? 'offline' : 'unavailable',
     voipDetail: undefined,
@@ -278,28 +295,89 @@ export const useCallStore = create<CallState>((set, get) => {
 
     dialedNumber: '',
 
-    load: async () => {
-      if (get().status === 'loading') return;
-      set({ status: get().status === 'ready' ? 'ready' : 'loading' });
-      // Calls and voicemails load independently: one failing endpoint must
-      // not blank the whole screen.
-      const [history, voicemails] = await Promise.allSettled([
-        callService.getCalls(),
-        callService.getVoicemails(),
-      ]);
-      if (history.status === 'rejected') console.warn('[calls] history failed:', history.reason);
-      if (voicemails.status === 'rejected') console.warn('[calls] voicemails failed:', voicemails.reason);
-      if (history.status === 'rejected' && voicemails.status === 'rejected') {
-        if (get().status !== 'ready') set({ status: 'error' });
-        return;
-      }
-      set({
-        ...(history.status === 'fulfilled'
-          ? { calls: history.value.calls, callContacts: history.value.contacts }
-          : {}),
-        ...(voicemails.status === 'fulfilled' ? { voicemails: voicemails.value } : {}),
-        status: 'ready',
+    load: () => {
+      if (loadingHistory) return loadingHistory;
+      const generation = historyGeneration;
+      const current = () => generation === historyGeneration;
+
+      const loadCalls = async () => {
+        if (get().status !== 'ready') {
+          if (get().status !== 'loading') set({ status: 'loading' });
+          // Last known calls first; the server refresh continues behind them.
+          const cached = await callHistoryCache.read();
+          if (current() && cached?.calls.length && !get().calls.length) {
+            set({ calls: cached.calls, callContacts: cached.contacts, status: 'ready' });
+          }
+        }
+        if (!current()) return;
+        try {
+          const page = await callService.getCalls();
+          if (!current()) return;
+          const merged = mergeLatest(get().calls, page.calls, page.next !== null);
+          const contacts = { ...get().callContacts, ...page.contacts };
+          const contactsChanged = JSON.stringify(contacts) !== JSON.stringify(get().callContacts);
+          set({
+            status: 'ready',
+            ...(merged.calls !== get().calls ? { calls: merged.calls } : {}),
+            ...(contactsChanged ? { callContacts: contacts } : {}),
+            // Later pages already loaded keep their place.
+            ...(merged.reset || !pagingStarted ? { nextCallsOffset: page.next } : {}),
+          });
+          pagingStarted = true;
+          if (merged.calls.length) void callHistoryCache.write(merged.calls, contacts);
+          else void callHistoryCache.clear();
+        } catch (error) {
+          console.warn('[calls] history failed:', error);
+          if (current() && get().status !== 'ready') set({ status: 'error' });
+        }
+      };
+      // Voicemails load on their own and never hold the call list back.
+      const loadVoicemails = async () => {
+        try {
+          const voicemails = await callService.getVoicemails();
+          if (current()) set({ voicemails });
+        } catch (error) {
+          console.warn('[calls] voicemails failed:', error);
+        }
+      };
+
+      const run: Promise<void> = Promise.all([loadCalls(), loadVoicemails()]).then(() => {
+        if (loadingHistory === run) loadingHistory = null;
       });
+      loadingHistory = run;
+      return run;
+    },
+
+    loadMoreCalls: async () => {
+      const offset = get().nextCallsOffset;
+      if (offset === null || get().loadingMoreCalls) return;
+      const generation = historyGeneration;
+      set({ loadingMoreCalls: true });
+      try {
+        const page = await callService.getCalls(offset);
+        // Signed out, or the list started again, while this page was loading.
+        if (generation !== historyGeneration || get().nextCallsOffset !== offset) return;
+        set((s) => ({
+          calls: appendOlder(s.calls, page.calls),
+          callContacts: { ...s.callContacts, ...page.contacts },
+          nextCallsOffset: page.next,
+        }));
+      } catch (error) {
+        console.warn('[calls] older calls failed:', error);
+      } finally {
+        if (generation === historyGeneration) set({ loadingMoreCalls: false });
+      }
+    },
+
+    resetHistory: () => {
+      historyGeneration += 1;
+      loadingHistory = null;
+      pagingStarted = false;
+      set({
+        status: 'idle', calls: [], voicemails: [], callContacts: {}, dialedNumber: '',
+        nextCallsOffset: null, loadingMoreCalls: false,
+      });
+      void callHistoryCache.clear();
     },
 
     markVoicemailRead: (id) => {

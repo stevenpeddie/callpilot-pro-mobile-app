@@ -5,6 +5,7 @@ import { ApiError, jigsaw } from './api';
 import { mobileApi } from './mobileApi';
 import { contactService } from './contactService';
 import { SERVICE_MODE, mockDelay } from './config';
+import { nextOffset } from '../utils/callPaging';
 import {
   ApiMessage,
   isPhoneConversationKey,
@@ -34,19 +35,6 @@ export interface Inbox {
 /** Older backend or no device session: use the legacy message feed. */
 function mobileUnavailable(error: unknown): boolean {
   return error instanceof ApiError && (error.status === 404 || error.status === 403);
-}
-
-/**
- * The next page's offset. The guide documents a number, but a DRF-style
- * server returns a URL ("...?offset=100"); read both so paging never stops
- * after the first page.
- */
-function nextOffset(next: unknown, offset: number, received: number): number | null {
-  if (typeof next === 'number') return next;
-  if (typeof next !== 'string' || !next) return null;
-  const match = /[?&]offset=(\d+)/.exec(next);
-  if (match) return Number(match[1]);
-  return received > 0 ? offset + received : null;
 }
 
 const LEGACY_PAGE = 100; // The API caps `limit` at 100.
@@ -94,14 +82,21 @@ async function getLegacyMessages(): Promise<ApiMessage[]> {
   return raw;
 }
 
-/** Up to 200 threads (offset paging, stop at next === null). */
+/** Up to 200 threads, 50 a page (offset paging, stop at next === null). */
 async function getServerThreads(): Promise<Inbox> {
   const threads: Conversation[] = [];
   const messages: Message[] = [];
   let offset: number | null = 0;
   let unreadCount = 0;
-  for (let page = 0; offset !== null && page < 2; page += 1) {
-    const data: ConversationsPage = await mobileApi.conversations({ limit: 100, offset });
+  for (let page = 0; offset !== null && page < 4; page += 1) {
+    let data: ConversationsPage;
+    try {
+      data = await mobileApi.conversations({ limit: 50, offset });
+    } catch (error) {
+      // Keep the threads already loaded; only a failed first page is an error.
+      if (page === 0) throw error;
+      break;
+    }
     unreadCount = data.unread_count ?? unreadCount;
     for (const t of data.results ?? []) {
       // Email only from known contacts.

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { AuthStage, User } from '../types';
 import { authService } from '../services/authService';
 import { queryClient } from '../services/queryClient';
+import { accountCache } from '../services/accountCache';
 import { useAlertStore } from './alertStore';
 import { useCallStore } from './callStore';
 import { useMessageStore } from './messageStore';
@@ -26,6 +27,14 @@ interface AuthState {
 // Kept in memory only (never persisted) so "Resend code" can re-trigger login.
 let pendingPassword: string | null = null;
 
+function clearAccountData() {
+  queryClient.clear();
+  void accountCache.clearAll();
+  useMessageStore.setState({ status: 'idle', conversations: [], messages: {}, conversationContacts: {} });
+  useAlertStore.setState({ status: 'idle', alerts: [] });
+  useCallStore.getState().resetHistory();
+}
+
 export const useAuthStore = create<AuthState>((set, get) => ({
   stage: 'restoring',
   user: null,
@@ -34,12 +43,24 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   error: null,
 
   restore: async () => {
+    // A signed-in phone opens straight away; the session is checked behind it.
+    const cached = await authService.cachedSessionUser().catch(() => null);
+    if (cached) set({ stage: 'signedIn', user: cached });
+    /** False once the user signed out (or in again) during the check. */
+    const current = () => !cached || get().user === cached;
     try {
       const user = await authService.restoreSession();
-      set(user ? { stage: 'signedIn', user } : { stage: 'signedOut' });
+      if (!current()) return;
+      if (user) {
+        set({ stage: 'signedIn', user });
+        return;
+      }
     } catch {
-      set({ stage: 'signedOut' });
+      if (cached) return;
     }
+    if (!current()) return;
+    clearAccountData();
+    set({ stage: 'signedOut', user: null });
   },
 
   login: async (email, password) => {
@@ -94,10 +115,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     finally {
       // Clear everything the previous account loaded, so the next sign-in
       // never shows someone else's name, calls, contacts or messages.
-      queryClient.clear();
-      useMessageStore.setState({ status: 'idle', conversations: [], messages: {}, conversationContacts: {} });
-      useAlertStore.setState({ status: 'idle', alerts: [] });
-      useCallStore.setState({ status: 'idle', calls: [], voicemails: [], callContacts: {}, dialedNumber: '' });
+      clearAccountData();
       set({ stage: 'signedOut', user: null, pendingEmail: null, error: null, isLoading: false });
     }
   },

@@ -6,6 +6,7 @@ import { CallListItem } from '../../components/calls/CallListItem';
 import { VoicemailCard } from '../../components/calls/VoicemailCard';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
+import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { EmptyState } from '../../components/ui/EmptyState';
@@ -16,11 +17,12 @@ import { LockScreenCallsPrompt } from '../../components/calls/LockScreenCallsPro
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
-import { findContactByPhone, useContacts } from '../../hooks/useContacts';
+import { useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
 import { feedback } from '../../services/feedback';
 import { ACCENT, layout, spacing } from '../../theme';
 import { Call, Contact } from '../../types';
+import { findContactByPhone } from '../../utils/contactLookup';
 import { callDayLabel, callKindOf, isUnansweredKind } from '../../utils/callKind';
 
 type CallsTab = 'recent' | 'missed' | 'voicemail';
@@ -46,9 +48,19 @@ export default function CallsScreen() {
   const [expandedVoicemailId, setExpandedVoicemailId] = useState<string | null>(null);
   const [addNumber, setAddNumber] = useState<string | null>(null);
 
-  const { status, calls, voicemails, callContacts, load, markVoicemailRead } =
-    useCallStore();
-  const { data: contacts, isLoading: contactsLoading, isError, refetch } = useContacts();
+  // Separate selectors: this screen stays mounted behind the keypad and must
+  // not re-render on every digit or call-quality reading.
+  const status = useCallStore((s) => s.status);
+  const calls = useCallStore((s) => s.calls);
+  const voicemails = useCallStore((s) => s.voicemails);
+  const callContacts = useCallStore((s) => s.callContacts);
+  const hasMore = useCallStore((s) => s.nextCallsOffset !== null);
+  const loadingMore = useCallStore((s) => s.loadingMoreCalls);
+  const load = useCallStore((s) => s.load);
+  const loadMore = useCallStore((s) => s.loadMoreCalls);
+  const markVoicemailRead = useCallStore((s) => s.markVoicemailRead);
+  // The contact book is large and only adds names: it waits for the calls.
+  const { data: contacts, isError, refetch } = useContacts(undefined, status === 'ready' || status === 'error');
   const { startCall, openConversation } = useCommunications();
 
   useEffect(() => {
@@ -118,7 +130,7 @@ export default function CallsScreen() {
     }
   };
 
-  const isLoading = status === 'loading' || status === 'idle' || contactsLoading;
+  const isLoading = status === 'loading' || status === 'idle';
   // Contacts only enrich names here; a contacts failure must not hide call history.
   const hasError = status === 'error';
   if (isError && __DEV__) console.warn('[calls] contacts failed to load');
@@ -179,6 +191,24 @@ export default function CallsScreen() {
     body = (
       <Animated.FlatList
         data={rows}
+        initialNumToRender={12}
+        maxToRenderPerBatch={12}
+        windowSize={7}
+        onEndReached={() => void loadMore()}
+        onEndReachedThreshold={0.5}
+        ListFooterComponent={
+          hasMore ? (
+            <View style={styles.more}>
+              <AppButton
+                label="Load older calls"
+                onPress={() => void loadMore()}
+                loading={loadingMore}
+                variant="secondary"
+                compact
+              />
+            </View>
+          ) : undefined
+        }
         keyExtractor={(row) => row.key}
         contentContainerStyle={styles.callListContent}
         showsVerticalScrollIndicator={false}
@@ -270,6 +300,10 @@ const styles = StyleSheet.create({
   },
   callListContent: {
     paddingBottom: spacing.sm,
+  },
+  more: {
+    alignItems: 'center',
+    paddingVertical: spacing.lg,
   },
   dayLabel: {
     paddingTop: layout.sectionTop + spacing.sm,
