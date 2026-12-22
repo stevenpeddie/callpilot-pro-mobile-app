@@ -1,6 +1,7 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
+import { AlertCircle, Lock } from 'lucide-react-native';
 import React from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import {
@@ -13,8 +14,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppInput } from '../../components/ui/AppInput';
 import { AppText } from '../../components/ui/AppText';
+import { BrandBorder } from '../../components/ui/BrandBorder';
 import { useAuthStore } from '../../store/authStore';
-import { colors, fontFamily, spacing } from '../../theme';
+import { ACCENT, colors, fontFamily, radius, spacing } from '../../theme';
 import { LoginFormValues, loginSchema } from '../../utils/validators';
 
 export default function LoginScreen() {
@@ -45,11 +47,14 @@ export default function LoginScreen() {
       style={styles.flex}
       behavior="padding"
     >
+      <View style={{ paddingTop: insets.top }}>
+        <BrandBorder />
+      </View>
       <ScrollView
         style={styles.flex}
         contentContainerStyle={[
           styles.content,
-          { paddingTop: insets.top + 60, paddingBottom: insets.bottom + spacing.xxl },
+          { paddingTop: 56, paddingBottom: insets.bottom + spacing.xxl },
         ]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -59,10 +64,10 @@ export default function LoginScreen() {
           style={styles.logoImage}
           contentFit="contain"
         />
-        <AppText variant="screenTitle" style={styles.title}>
-          Welcome back
+        <AppText variant="screenTitle" align="center" style={styles.title}>
+          Welcome Back
         </AppText>
-        <AppText variant="body" style={styles.subtitle}>
+        <AppText variant="body" align="center" style={styles.subtitle}>
           Sign in to your CallPilot business line.
         </AppText>
 
@@ -72,7 +77,7 @@ export default function LoginScreen() {
           name="email"
           render={({ field: { value, onChange, onBlur } }) => (
             <AppInput
-              label="Work email"
+              label="Work Email"
               value={value}
               onChangeText={(t) => {
                 clearError();
@@ -100,7 +105,7 @@ export default function LoginScreen() {
                 onChange(t);
               }}
               onBlur={onBlur}
-              placeholder="••••••••"
+              placeholder="Enter your password"
               isPassword
               autoCapitalize="none"
               error={errors.password?.message}
@@ -110,13 +115,16 @@ export default function LoginScreen() {
         />
 
         {error ? (
-          <AppText variant="supporting" style={styles.authError}>
-            {error}
-          </AppText>
+          <View style={styles.authError} accessibilityLiveRegion="assertive">
+            <AlertCircle size={18} color={ACCENT.red} />
+            <AppText variant="bodyMedium" style={styles.authErrorText}>
+              {error}
+            </AppText>
+          </View>
         ) : null}
 
         <AppButton
-          label="Sign in"
+          label="Sign In"
           onPress={() => void onSubmit()}
           variant="primary"
           fullWidth
@@ -126,7 +134,7 @@ export default function LoginScreen() {
         </View>
 
         <View style={styles.hintRow}>
-          <View style={styles.hintDot} />
+          <Lock size={18} color={ACCENT.mint} />
           <AppText style={styles.hintText}>
             The first time you sign in on this device, we send you a 6-digit code.
           </AppText>
@@ -152,52 +160,51 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xxl,
   },
   logoImage: {
-    width: 64,
-    height: 64,
+    width: 76,
+    height: 76,
+    alignSelf: 'center',
   },
   title: {
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
   },
   subtitle: {
-    marginTop: 6,
-    marginBottom: 30,
+    marginTop: 4,
+    marginBottom: spacing.xxl,
   },
   field: {
     marginBottom: spacing.lg,
   },
   authError: {
-    marginBottom: spacing.md,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    marginBottom: spacing.lg,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: ACCENT.red,
+  },
+  authErrorText: {
+    flex: 1,
   },
   signIn: {
     marginTop: spacing.xs,
-    shadowColor: colors.aiBlue,
-    shadowOpacity: 0.32,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 6,
   },
   hintRow: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    marginTop: 30,
-    paddingVertical: 14,
-    paddingHorizontal: spacing.lg,
-    borderRadius: 14,
-    backgroundColor: colors.aiBlueTint,
-  },
-  hintDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.aiBlue,
-    marginTop: 6,
+    alignItems: 'center',
+    gap: spacing.md,
+    marginTop: spacing.xl,
+    padding: spacing.md,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
   hintText: {
     flex: 1,
     fontFamily: fontFamily.medium,
     fontSize: 13,
-    lineHeight: 19,
+    lineHeight: 18,
   },
   footer: {
     flex: 1,

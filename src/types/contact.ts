@@ -26,6 +26,15 @@ export interface Contact {
   category: ContactCategory;
   company?: string;
   jobTitle?: string;
+  firstName?: string;
+  lastName?: string;
+  mobile?: string;
+  workPhone?: string;
+  /** Main social media page. */
+  socialUrl?: string;
+  address?: { street?: string; city?: string; postcode?: string; country?: string };
+  /** 'pending' = saved in CallPilot, goes to the CRM / ATS in the daily update. */
+  atsSync?: 'pending' | 'failed';
   location?: string;
 
   isFavourite: boolean;

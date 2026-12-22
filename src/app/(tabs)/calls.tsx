@@ -4,7 +4,7 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CallListItem } from '../../components/calls/CallListItem';
 import { VoicemailCard } from '../../components/calls/VoicemailCard';
-import { ContactFormSheet, type ContactFormResult } from '../../components/contacts/ContactFormSheet';
+import { ContactEditor, type NewContactKind } from '../../components/contacts/ContactEditor';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { AppButton } from '../../components/ui/AppButton';
@@ -23,7 +23,7 @@ import { contactService } from '../../services/contactService';
 import { feedback } from '../../services/feedback';
 import { ACCENT, layout, spacing } from '../../theme';
 import { Call, Contact } from '../../types';
-import { emptyContactForm } from '../../utils/contactEdit';
+import { emptyContactForm, type ContactForm } from '../../utils/contactEdit';
 import { findContactByPhone } from '../../utils/contactLookup';
 import { callDayLabel, callKindOf, isUnansweredKind } from '../../utils/callKind';
 
@@ -124,7 +124,7 @@ export default function CallsScreen() {
     startCall(phoneNumber, contact);
   };
 
-  const addContact = async ({ form, kind }: ContactFormResult) => {
+  const addContact = async (form: ContactForm, kind: NewContactKind) => {
     const id = await contactService.createContact(form, kind);
     feedback.success();
     void refetch();
@@ -253,7 +253,7 @@ export default function CallsScreen() {
       </View>
       <View style={styles.list}>{body}</View>
 
-      <ContactFormSheet
+      <ContactEditor
         visible={addNumber !== null}
         mode="add"
         initial={emptyContactForm(addNumber ?? '')}

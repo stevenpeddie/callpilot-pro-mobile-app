@@ -11,6 +11,7 @@ import { OptionPicker } from '../../components/settings/OptionPicker';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
 import { Avatar } from '../../components/ui/Avatar';
+import { BottomSheet } from '../../components/ui/BottomSheet';
 import { BrandBorder } from '../../components/ui/BrandBorder';
 import { Card } from '../../components/ui/Card';
 import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
@@ -19,7 +20,10 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { SettingsRow } from '../../components/ui/SettingsRow';
 import { ToggleRow } from '../../components/ui/ToggleRow';
+import { canManage, useCapabilities } from '../../hooks/useCapabilities';
+import { usePhoneSettings } from '../../hooks/usePhoneSettings';
 import { authService } from '../../services/authService';
+import type { PhoneSettingKey } from '../../services/phoneSettingsService';
 import { notificationService } from '../../services/notificationService';
 import { describeCallPush } from '../../services/callPushDiagnostics';
 import { nativeCallPush } from '../../../modules/callpilot-keepalive/src';
@@ -44,6 +48,20 @@ const APPEARANCE_TABS = [
 ];
 
 const APPEARANCE_FILL = { white: ACCENT.aiBlue, black: ACCENT.aiBlue };
+
+const AUTOMATION: [PhoneSettingKey, string][] = [
+  ['save_calls_to_crm', 'Save Calls To CRM / ATS'],
+  ['speech_triggers', 'Speech Triggers'],
+  ['sms_fallback', 'SMS Fallback'],
+];
+
+/** Systems the server reports in M capabilities/. */
+const CONNECTIONS = [
+  { key: 'jobadder', label: 'JobAdder' },
+  { key: 'email', label: 'Email' },
+  { key: 'timesheet_portal', label: 'Timesheet Portal' },
+  { key: 'ai', label: 'AI' },
+];
 
 const STATUS_TABS = [
   { key: 'available' as const, label: 'Available' },
@@ -74,6 +92,26 @@ export default function SettingsScreen() {
   const [signOutOpen, setSignOutOpen] = useState(false);
   const [revoking, setRevoking] = useState(false);
 
+  const phone = usePhoneSettings();
+  const capabilities = useCapabilities();
+  const mayManage = canManage(capabilities);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const connections = CONNECTIONS.filter(({ key }) => typeof capabilities?.connections?.[key] === 'boolean').map(
+    ({ key, label }) => ({ label, on: capabilities?.connections[key] === true }),
+  );
+  const automation = AUTOMATION.filter(([key]) => phone.settings[key] !== undefined);
+
+  /** A server switch: managers change it, everyone else sees On / Off. Nothing when the server has none. */
+  const switchRow = (key: PhoneSettingKey, title: string, divider = true) => {
+    const on = phone.settings[key];
+    if (on === undefined) return null;
+    return mayManage ? (
+      <SettingsRow key={key} title={title} divider={divider} on={on} onToggle={() => void phone.toggle(key)} />
+    ) : (
+      <SettingsRow key={key} title={title} divider={divider} value={on ? 'On' : 'Off'} />
+    );
+  };
+
   const hoursLabel = `${settings.businessHours.start}–${settings.businessHours.end}`;
 
   const handleSignOutDevices = async () => {
@@ -93,7 +131,7 @@ export default function SettingsScreen() {
   return (
     <ScreenContainer header={header} scrollable>
       <View style={styles.profile}>
-        <Avatar name={user?.name || 'Me'} size={44} />
+        <Avatar name={user?.name || 'Me'} size={38} />
         <View style={styles.profileTexts}>
           <AppText variant="cardTitle" numberOfLines={1}>
             {user?.name || 'Your account'}
@@ -149,6 +187,8 @@ export default function SettingsScreen() {
       <SectionHeader title="Calls" />
       <Card padded={false} style={styles.group}>
         <CallForwardingSetting />
+        {switchRow('record_calls', 'Record Calls')}
+        {switchRow('missed_call_text_back', 'Missed Call Text-Back')}
         {Platform.OS === 'android' ? <View style={styles.android}>
           <AppText variant="cardTitle">Incoming Calls</AppText>
           <AppText variant="supporting">
@@ -200,9 +240,31 @@ export default function SettingsScreen() {
         </> : null}
       </Card>
 
+      {automation.length > 0 ? (
+        <>
+          <SectionHeader title="Automation" />
+          <Card padded={false} style={styles.group}>
+            {automation.map(([key, title], index) => switchRow(key, title, index > 0))}
+          </Card>
+        </>
+      ) : null}
+      {phone.failed ? (
+        <AppText variant="supporting" style={styles.failed}>
+          Not saved. Try again.
+        </AppText>
+      ) : null}
+
       <SectionHeader title="App" />
       <Card padded={false} style={styles.group}>
-        <SettingsRow title="Alerts" divider={false} onPress={() => router.push('/alert-settings')} />
+        {connections.length > 0 ? (
+          <SettingsRow
+            title="Connections"
+            divider={false}
+            value={`${connections.filter((c) => c.on).length} of ${connections.length}`}
+            onPress={() => setConnectionsOpen(true)}
+          />
+        ) : null}
+        <SettingsRow title="Alerts" divider={connections.length > 0} onPress={() => router.push('/alert-settings')} />
         <SettingsRow
           title="Appearance"
           right={
@@ -272,6 +334,20 @@ export default function SettingsScreen() {
       />
       </Animated.View>
 
+      <BottomSheet visible={connectionsOpen} title="Connections" onClose={() => setConnectionsOpen(false)}>
+        <Card padded={false} style={styles.group}>
+          {connections.map((connection, index) => (
+            <SettingsRow
+              key={connection.label}
+              title={connection.label}
+              divider={index > 0}
+              value={connection.on ? 'Connected' : 'Not Connected'}
+              right={<View style={[styles.dot, { backgroundColor: connection.on ? ACCENT.mint : ACCENT.amber }]} />}
+            />
+          ))}
+        </Card>
+        <AppButton label="Close" variant="secondary" compact onPress={() => setConnectionsOpen(false)} style={styles.close} />
+      </BottomSheet>
       <OptionPicker
         visible={hoursPickerOpen}
         title="Business hours (Mon–Fri)"
@@ -323,7 +399,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.md,
-    marginTop: spacing.lg,
+    marginTop: spacing.md,
   },
   profileTexts: {
     flex: 1,
@@ -332,6 +408,19 @@ const styles = StyleSheet.create({
   group: {
     borderRadius: radius.lg,
     overflow: 'hidden',
+    // Filled panel, one step off the page colour.
+    backgroundColor: colors.lightGrey,
+  },
+  dot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  close: {
+    marginTop: spacing.md,
+  },
+  failed: {
+    marginTop: spacing.sm,
   },
   appearance: {
     width: 148,
@@ -369,7 +458,7 @@ const styles = StyleSheet.create({
     marginTop: spacing.xxl,
   },
   signOut: {
-    marginTop: spacing.xxl,
-    marginBottom: spacing.xl,
+    marginTop: spacing.lg,
+    marginBottom: spacing.lg,
   },
 });

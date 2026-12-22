@@ -1,0 +1,76 @@
+import { ApiError, apiRequest } from './api';
+import { SERVICE_MODE, mockDelay } from './config';
+
+/**
+ * Messages > Other: social media, Google and the rest. The CallPilot server
+ * says which connections this business can have and their state
+ * (GET M connections/), so nothing shows here that cannot be tapped.
+ */
+export type ConnectionKey =
+  | 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'telegram'
+  | 'gmail' | 'google_calendar' | 'google_reviews' | 'live_chat' | 'slack' | 'teams';
+
+/** available = Connect; requested = waiting for CallPilot to switch it on. */
+export type ConnectionState = 'available' | 'connected' | 'requested';
+
+export interface Connection {
+  key: ConnectionKey;
+  state: ConnectionState;
+}
+
+export const CONNECTION_KEYS: ConnectionKey[] = [
+  'facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'telegram',
+  'gmail', 'google_calendar', 'google_reviews', 'live_chat', 'slack', 'teams',
+];
+const STATES: ConnectionState[] = ['available', 'connected', 'requested'];
+const PATH = '/jigsaw/mobile/connections/';
+
+export function toConnections(data: unknown): Connection[] {
+  const results = (data as { results?: unknown } | null)?.results;
+  if (!Array.isArray(results)) return [];
+  const states = new Map(results.map((row: { key?: unknown; status?: unknown }) => [row?.key, row?.status]));
+  return CONNECTION_KEYS.filter((key) => STATES.includes(states.get(key) as ConnectionState)).map((key) => ({
+    key,
+    state: states.get(key) as ConnectionState,
+  }));
+}
+
+const liveService = {
+  async list(): Promise<Connection[]> {
+    try {
+      return toConnections(await apiRequest<unknown>(PATH));
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return [];
+      throw error;
+    }
+  },
+  /** The provider's own sign-in page to open, or null when CallPilot saved a request instead. */
+  async connect(key: ConnectionKey): Promise<string | null> {
+    const data = await apiRequest<{ status?: string; connect_url?: string }>(`${PATH}${key}/connect/`, {
+      method: 'POST',
+      body: {},
+    });
+    if (typeof data?.connect_url === 'string' && data.connect_url.startsWith('https://')) return data.connect_url;
+    if (data?.status === 'requested' || data?.status === 'connected') return null;
+    throw new Error('Could not connect. Try again.');
+  },
+};
+
+let mockState: Connection[] = CONNECTION_KEYS.filter((key) => key !== 'tiktok').map((key) => ({
+  key,
+  state: key === 'teams' ? 'connected' : 'available',
+}));
+const mockService: typeof liveService = {
+  async list() {
+    await mockDelay(100);
+    return mockState;
+  },
+  async connect(key) {
+    await mockDelay(200);
+    const state = key === 'facebook' || key === 'gmail' ? 'connected' : 'requested';
+    mockState = mockState.map((row) => (row.key === key ? { key, state } : row));
+    return null;
+  },
+};
+
+export const connectionService = SERVICE_MODE === 'live' ? liveService : mockService;

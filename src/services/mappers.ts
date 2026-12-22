@@ -26,6 +26,14 @@ import {
 
 /* ---------- raw API shapes (as returned by the CallPilot API) ---------- */
 
+export interface ApiAddress {
+  street?: string;
+  city?: string;
+  postcode?: string;
+  postalCode?: string;
+  country?: string;
+}
+
 export interface ApiContact {
   uid: string;
   name: string;
@@ -37,7 +45,27 @@ export interface ApiContact {
   favourite?: boolean;
   skills?: string[];
   /** JobAdder client contacts carry `company` as an object. */
-  metadata?: { source?: string; company?: string | { name?: string } | null; company_phone?: string; office_phone?: string };
+  metadata?: {
+    source?: string;
+    company?: string | { name?: string } | null;
+    company_phone?: string;
+    office_phone?: string;
+    position?: string;
+    address?: ApiAddress | null;
+  };
+  /** Full contact page (M contact edit). */
+  first_name?: string;
+  last_name?: string;
+  company?: string | { name?: string } | null;
+  job_title?: string;
+  social_url?: string;
+  street?: string;
+  city?: string;
+  postcode?: string;
+  country?: string;
+  note?: string;
+  /** pending / failed until the daily CRM / ATS update has run. */
+  ats_sync_status?: string;
   mobile?: string | null;
   office_phone?: string | null;
   company_phone?: string | null;
@@ -210,8 +238,20 @@ export function mapContact(api: ApiContact): Contact {
     phone: bestPhone(api.mobile, api.phone, api.office_phone, api.company_phone, api.metadata?.office_phone, api.metadata?.company_phone),
     email: api.email || undefined,
     category: toCategory(api.kind, api.is_internal || api.is_staff),
-    company: companyName(api.metadata?.company) || undefined,
-    jobTitle: typeof api.skills?.[0] === 'string' ? api.skills[0] : undefined,
+    company: companyName(api.company ?? api.metadata?.company) || undefined,
+    jobTitle: api.job_title ?? api.metadata?.position ?? undefined,
+    firstName: api.first_name || undefined,
+    lastName: api.first_name ? api.last_name ?? '' : undefined,
+    mobile: api.mobile || undefined,
+    socialUrl: api.social_url || undefined,
+    workPhone: api.office_phone || api.metadata?.office_phone || undefined,
+    address: {
+      street: api.street ?? api.metadata?.address?.street,
+      city: api.city ?? api.metadata?.address?.city,
+      postcode: api.postcode ?? api.metadata?.address?.postcode ?? api.metadata?.address?.postalCode,
+      country: api.country ?? api.metadata?.address?.country,
+    },
+    atsSync: api.ats_sync_status === 'pending' || api.ats_sync_status === 'failed' ? api.ats_sync_status : undefined,
     isFavourite: Boolean(api.favourite),
     atsId: api.ats_id || undefined,
     atsStatus: atsStatusLabel(api.status),

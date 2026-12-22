@@ -79,7 +79,7 @@ export function SegmentedTabs<T extends string>({
             style={[styles.tab, compact && styles.tabCompact]}
           >
             <AppText
-              style={active ? styles.labelActive : styles.label}
+              style={[active ? styles.labelActive : styles.label, tabs.length > 4 && styles.labelTight]}
               color={active && fill ? colors.onAccent : colors.black}
               numberOfLines={1}
             >
@@ -117,15 +117,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 40,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: 2,
   },
   tabCompact: {
-    height: 32,
+    height: 28,
   },
   label: {
     fontFamily: fontFamily.semibold,
     fontSize: 13,
     lineHeight: 18,
+  },
+  labelTight: {
+    fontSize: 12.5,
+    letterSpacing: -0.4,
   },
   labelActive: {
     fontFamily: fontFamily.extrabold,

@@ -1,16 +1,15 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { Pencil, Star } from 'lucide-react-native';
+import { ExternalLink, Pencil, Star } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { ContactFormSheet, type ContactFormResult } from '../../components/contacts/ContactFormSheet';
+import { ContactEditor } from '../../components/contacts/ContactEditor';
 import { DocumentRow } from '../../components/contacts/DocumentRow';
 import { RecordActions } from '../../components/contacts/RecordActions';
 import { StandaloneTabBar } from '../../components/layout/BottomTabBar';
 import { DetailHeader } from '../../components/layout/DetailHeader';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
-import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
 import { Avatar } from '../../components/ui/Avatar';
 import { Card } from '../../components/ui/Card';
@@ -29,14 +28,12 @@ import { ACCENT, colors, fontFamily, layout, radius, spacing } from '../../theme
 import { ATSDocument } from '../../types';
 import {
   cleanName,
-  companyName,
   contactSubtitle,
   initials,
   isNumberChangeOpen,
   numberChangeText,
 } from '../../utils/contactDisplay';
-import type { ContactForm } from '../../utils/contactEdit';
-import { formatPhone } from '../../utils/formatPhone';
+import { contactToForm, socialName, socialUrl, type ContactForm } from '../../utils/contactEdit';
 
 export default function ContactRecordScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -84,9 +81,8 @@ export default function ContactRecordScreen() {
     );
   }
 
-  const contact = phoneOverride ? { ...loaded, phone: phoneOverride } : loaded;
+  const contact = phoneOverride ? { ...loaded, phone: phoneOverride, mobile: phoneOverride } : loaded;
   const name = cleanName(contact.name) || contact.name;
-  const shownNumber = contact.phone ? formatPhone(contact.phone) : '';
   const numberChange = contact.numberChange;
   const showBanner = !bannerDismissed && isNumberChangeOpen(numberChange);
 
@@ -117,26 +113,36 @@ export default function ContactRecordScreen() {
       .catch(() => Alert.alert('Delete contact', 'Could not delete this contact.'));
   };
 
-  const original: ContactForm = {
-    name: contact.name,
-    company: companyName(contact.company),
-    email: contact.email ?? '',
-    phone: shownNumber,
-  };
+  const original = contactToForm(contact);
 
-  const saveContact = async ({ form, keepOld }: ContactFormResult) => {
+  const saveContact = async (form: ContactForm) => {
     try {
-      await contactService.updateContact(contact.id, form, original, keepOld);
+      await contactService.updateContact(contact.id, form, original);
     } catch (error) {
       // Part of it may have saved: show what the server holds now.
       refreshContact();
       throw error;
     }
     setPhoneOverride(null);
-    if (form.phone.trim() !== original.phone) setBannerDismissed(true);
+    if (form.mobile !== original.mobile || form.workPhone !== original.workPhone) setBannerDismissed(true);
     feedback.success();
     refreshContact();
   };
+
+  const address = [original.street, original.city, original.postcode, original.country].filter(Boolean).join(', ');
+  const details: { label: string; value: string; open?: () => void }[] = [
+    { label: contact.category === 'client' ? 'Client Name' : 'Company', value: original.company },
+    { label: 'Mobile', value: original.mobile },
+    { label: 'Office', value: original.workPhone },
+    { label: 'Email', value: original.email },
+    {
+      label: original.social ? socialName(original.social) : 'Social',
+      value: original.social.replace(/^https:\/\/(www\.)?/, ''),
+      open: () => void Linking.openURL(socialUrl(original.social)).catch(() => undefined),
+    },
+    { label: 'Job Title', value: original.jobTitle },
+    { label: 'Address', value: address },
+  ].filter((row) => row.value);
 
   const undoNumberChange = () => {
     if (!numberChange || undoing) return;
@@ -206,31 +212,19 @@ export default function ContactRecordScreen() {
             {contactSubtitle(contact)}
           </AppText>
         </View>
-        <View style={styles.numberRow}>
-          {shownNumber ? (
-            <AppText style={styles.number} color={colors.headerText} selectable>
-              {shownNumber}
-            </AppText>
-          ) : null}
-          <PressableScale
-            accessibilityRole="button"
-            accessibilityLabel={`Edit ${name}`}
-            onPress={() => setEditing(true)}
-            scaleTo={0.95}
-            hitSlop={6}
-            style={styles.changeButton}
-          >
-            <Pencil size={14} color={colors.headerText} />
-            <AppText style={styles.changeLabel} color={colors.headerText}>
-              Edit
-            </AppText>
-          </PressableScale>
-        </View>
-        {contact.email ? (
-          <AppText variant="supporting" color={colors.headerText} selectable numberOfLines={1}>
-            {contact.email}
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Edit ${name}`}
+          onPress={() => setEditing(true)}
+          scaleTo={0.95}
+          hitSlop={6}
+          style={styles.changeButton}
+        >
+          <Pencil size={14} color={colors.headerText} />
+          <AppText style={styles.changeLabel} color={colors.headerText}>
+            Edit
           </AppText>
-        ) : null}
+        </PressableScale>
       </View>
       {showBanner && numberChange ? (
         <Animated.View entering={rise(0, 240)} style={styles.banner}>
@@ -267,6 +261,35 @@ export default function ContactRecordScreen() {
       scrollable
     >
       <Animated.View entering={rise()}>
+        <SectionHeader title="Details" />
+        <Card padded={false} style={styles.group}>
+          {details.map((row, index) => (
+            <View key={row.label} style={[styles.detail, index > 0 && styles.detailDivider]}>
+              <AppText style={styles.detailLabel}>{row.label}</AppText>
+              <AppText style={styles.detailValue} selectable={!row.open} numberOfLines={row.open ? 1 : undefined}>
+                {row.value}
+              </AppText>
+              {row.open ? (
+                <IconButton
+                  icon={<ExternalLink size={17} color={colors.black} />}
+                  onPress={row.open}
+                  accessibilityLabel={`Open ${row.label}`}
+                  size={28}
+                  backgroundColor="transparent"
+                />
+              ) : null}
+            </View>
+          ))}
+          {contact.atsSync ? (
+            <View style={[styles.detail, styles.detailDivider]}>
+              <View style={[styles.syncDot, { backgroundColor: contact.atsSync === 'failed' ? ACCENT.red : ACCENT.amber }]} />
+              <AppText style={styles.detailValue}>
+                {contact.atsSync === 'failed' ? 'Not sent to the CRM / ATS' : 'Goes to the CRM / ATS in today’s update'}
+              </AppText>
+            </View>
+          ) : null}
+        </Card>
+
         <SectionHeader title="Documents" />
         {documents && documents.length > 0 ? (
           <Card padded={false}>
@@ -301,24 +324,19 @@ export default function ContactRecordScreen() {
           </PressableScale>
         ) : null}
 
-        <View style={styles.deleteWrap}>
-          <AppButton
-            label="Delete Contact"
-            variant="danger"
-            compact
-            onPress={() => setConfirmingDelete(true)}
-            fullWidth
-          />
-        </View>
       </Animated.View>
 
-      <ContactFormSheet
+      <ContactEditor
         visible={editing}
         mode="edit"
         initial={original}
-        showCompany={contact.category !== 'candidate' && contact.category !== 'staff'}
+        initialKind={contact.category === 'client' ? 'client' : 'candidate'}
         onClose={() => setEditing(false)}
         onSave={saveContact}
+        onDelete={() => {
+          setEditing(false);
+          setConfirmingDelete(true);
+        }}
       />
 
       <ConfirmationModal
@@ -336,8 +354,8 @@ export default function ContactRecordScreen() {
 const styles = StyleSheet.create({
   identity: {
     alignItems: 'center',
-    gap: spacing.md,
-    marginTop: spacing.lg,
+    gap: spacing.sm,
+    marginTop: spacing.md,
   },
   identityTexts: {
     alignItems: 'center',
@@ -346,17 +364,6 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 23,
     lineHeight: 28,
-  },
-  numberRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.md,
-  },
-  number: {
-    fontFamily: fontFamily.extrabold,
-    fontSize: 18,
-    lineHeight: 24,
   },
   changeButton: {
     flexDirection: 'row',
@@ -411,8 +418,38 @@ const styles = StyleSheet.create({
     fontFamily: fontFamily.bold,
     fontSize: 14,
   },
-  deleteWrap: {
-    marginTop: spacing.xl,
-    marginBottom: spacing.lg,
+  group: {
+    borderRadius: radius.lg,
+    backgroundColor: colors.lightGrey,
+    overflow: 'hidden',
+  },
+  detail: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingVertical: 8,
+  },
+  detailDivider: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.divider,
+  },
+  detailLabel: {
+    width: 100,
+    fontFamily: fontFamily.semibold,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  detailValue: {
+    flex: 1,
+    fontFamily: fontFamily.medium,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  syncDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
   },
 });

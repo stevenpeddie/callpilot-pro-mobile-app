@@ -1,7 +1,7 @@
 import { ATSActivity, ATSDocument, Contact } from '../types';
 import { mockContacts } from '../data/mockContacts';
 import { mockActivity, mockDocuments } from '../data/mockATS';
-import { contactChanges, unsavedFields, unsavedText, type ContactForm } from '../utils/contactEdit';
+import { contactChanges, contactToForm, emptyContactForm, toApiChanges, unsavedFields, unsavedText, type ContactForm } from '../utils/contactEdit';
 import { ApiError, apiRequest, jigsaw } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
 import { mobileApi, type ContactsPage } from './mobileApi';
@@ -63,17 +63,11 @@ function saveError(error: unknown, unsupported: string): Error {
     if (error.status === 403) return new Error('You do not have access to change this contact.');
     if ([400, 409, 422].includes(error.status) && error.message) return new Error(error.message);
   }
-  return new Error('Not saved to the CRM / ATS. Try again.');
+  return new Error('Not saved. Try again.');
 }
 
-function notSaved(sent: Partial<ContactForm>, data: ApiContact) {
-  const contact = mapContact(data);
-  return unsavedFields(sent, {
-    name: data.name || contact.name,
-    company: contact.company,
-    email: contact.email,
-    phones: [data.mobile, data.phone],
-  });
+function notSaved(changes: Partial<ContactForm>, data: ApiContact) {
+  return unsavedFields(changes, { ...contactToForm(mapContact(data)), note: data.note });
 }
 
 /** Fetch exactly one batch. Continuation is requested by the list's scroll handler. */
@@ -155,43 +149,34 @@ const liveContactService = {
   },
 
   /**
-   * Record > Edit. PATCH J contacts/CONTACT_UUID/ with only the changed fields;
-   * `keep_old` keeps the old number as the other phone. The record is checked
-   * afterwards, so a field the server ignored is never shown as saved.
+   * Record > Edit. One PATCH J contacts/CONTACT_UUID/ with only the changed
+   * fields. CallPilot keeps the change and `ats_sync: "daily"` asks the server
+   * to send it to the CRM / ATS in the daily update. A field the server's reply
+   * does not show is never reported as saved.
    */
-  async updateContact(id: string, form: ContactForm, original: ContactForm, keepOld: boolean): Promise<void> {
+  async updateContact(id: string, form: ContactForm, original: ContactForm): Promise<void> {
     const changes = contactChanges(form, original);
     if (Object.keys(changes).length === 0) return;
-    const path = `contacts/${encodeURIComponent(id)}/`;
     let missing;
     try {
-      const saved = await jigsaw<ApiContact>(path, 'PATCH', {
-        ...changes,
-        ...(changes.phone ? { keep_old: keepOld } : {}),
-      });
+      const saved = await jigsaw<ApiContact>(`contacts/${encodeURIComponent(id)}/`, 'PATCH', toApiChanges(changes));
       missing = notSaved(changes, saved);
-      // The reply can be a short version of the record: look at the full one before deciding.
-      if (missing.length) missing = notSaved(changes, await jigsaw<ApiContact>(path));
     } catch (error) {
       throw saveError(error, 'This contact is no longer on the server.');
     }
     if (missing.length) throw new Error(unsavedText(missing));
   },
 
-  /** Calls > Add Contact. POST J contacts/. Resolves only with a real saved record. */
+  /** Calls > New Contact. POST J contacts/. Resolves only with a real saved record. */
   async createContact(form: ContactForm, kind: 'candidate' | 'client'): Promise<string> {
-    const { company, ...person } = contactChanges(form, { name: '', company: '', email: '', phone: '' });
     try {
-      const saved = await jigsaw<ApiContact | null>('contacts/', 'POST', {
-        ...person,
-        ...(kind === 'client' && company ? { company } : {}),
-        kind,
-      });
+      const body = { ...toApiChanges(contactChanges(form, emptyContactForm())), kind };
+      const saved = await jigsaw<ApiContact | null>('contacts/', 'POST', body);
       if (saved?.uid) return saved.uid;
     } catch (error) {
       throw saveError(error, 'Not saved. Adding contacts is not switched on for this account yet.');
     }
-    throw new Error('Not saved to the CRM / ATS. Try again.');
+    throw new Error('Not saved. Try again.');
   },
 
   /** Undo an automatic number change (within 7 days). Not yet in the backend guide. */
@@ -215,6 +200,16 @@ const liveContactService = {
     }
   },
 };
+
+function mockFields({ note: _note, social, street, city, postcode, country, ...form }: ContactForm) {
+  return {
+    ...form,
+    socialUrl: social,
+    name: `${form.firstName} ${form.lastName}`.trim(),
+    phone: form.mobile || form.workPhone,
+    address: { street, city, postcode, country },
+  };
+}
 
 const mockContactService: typeof liveContactService = {
   async getContactPage(query = '', offset = 0, kind = 'all') {
@@ -255,13 +250,13 @@ const mockContactService: typeof liveContactService = {
   async updateContact(id: string, form: ContactForm) {
     await mockDelay(300);
     const index = mockContacts.findIndex((c) => c.id === id);
-    if (index < 0) throw new Error('Not saved to the CRM / ATS. Try again.');
-    mockContacts[index] = { ...mockContacts[index], ...form };
+    if (index < 0) throw new Error('Not saved. Try again.');
+    mockContacts[index] = { ...mockContacts[index], ...mockFields(form), atsSync: 'pending' };
   },
   async createContact(form: ContactForm, kind: 'candidate' | 'client') {
     await mockDelay(300);
     const id = `new-${mockContacts.length + 1}`;
-    mockContacts.push({ id, ...form, category: kind, isFavourite: false });
+    mockContacts.push({ id, ...mockFields(form), category: kind, isFavourite: false, atsSync: 'pending' });
     return id;
   },
   async undoNumberChange() {

@@ -81,12 +81,12 @@ export function SettingsRow({
 
 const styles = StyleSheet.create({
   row: {
-    minHeight: 48,
+    minHeight: 42,
     flexDirection: 'row',
     alignItems: 'center',
     gap: spacing.sm,
     paddingHorizontal: spacing.lg,
-    paddingVertical: 6,
+    paddingVertical: 4,
   },
   divider: {
     borderTopWidth: StyleSheet.hairlineWidth,

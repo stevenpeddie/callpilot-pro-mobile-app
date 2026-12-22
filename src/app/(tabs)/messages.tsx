@@ -1,9 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
+import { ConnectionGrid, CONNECTIONS_QUERY } from '../../components/messages/ConnectionGrid';
 import { ConversationListItem } from '../../components/messages/ConversationListItem';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
@@ -11,11 +13,12 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter, listLayout, newItemEnter } from '../../components/ui/motion';
 import { useContacts } from '../../hooks/useContacts';
+import { connectionService } from '../../services/connectionService';
 import { mergeConversationsByContact } from '../../services/mappers';
 import { useMessageStore } from '../../store/messageStore';
 import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, spacing } from '../../theme';
 
-type MessagesTab = 'all' | 'whatsapp' | 'sms' | 'email';
+type MessagesTab = 'all' | 'whatsapp' | 'sms' | 'email' | 'other';
 
 const TABS = [
   { key: 'all' as const, label: 'All' },
@@ -24,8 +27,10 @@ const TABS = [
   { key: 'email' as const, label: CHANNEL_LABEL.email },
 ];
 
+const OTHER_TAB = { key: 'other' as const, label: 'Other' };
+
 /** The selected filter takes its channel colour; "All" is AI Blue. */
-const TAB_COLOURS: Record<MessagesTab, string> = { all: ACCENT.aiBlue, ...CHANNEL_COLOUR };
+const TAB_COLOURS: Record<MessagesTab, string> = { all: ACCENT.aiBlue, other: ACCENT.aiBlue, ...CHANNEL_COLOUR };
 
 export default function MessagesScreen() {
   const router = useRouter();
@@ -33,6 +38,8 @@ export default function MessagesScreen() {
   // Conversations newer than this arrived while the list was open (they slide in).
   const [openedAt] = useState(() => Date.now());
   const search = '';
+  // Social media, Google and the rest; the tab shows once the server offers some.
+  const { data: connections = [] } = useQuery({ queryKey: CONNECTIONS_QUERY, queryFn: () => connectionService.list() });
   const { status, conversations, conversationContacts, load } = useMessageStore();
   // Contacts only add names/avatars; threads already carry the contact name,
   // so a failed or slow contact book must never hide the conversations.
@@ -53,7 +60,7 @@ export default function MessagesScreen() {
   const filtered = useMemo(() => {
     // One row per contact; the channel tabs narrow to that channel's thread.
     const list =
-      tab === 'all'
+      tab === 'all' || tab === 'other'
         ? mergeConversationsByContact(conversations)
         : [...conversations]
             .filter((c) => (c.channels ? c.channels.includes(tab) : c.channel === tab))
@@ -81,9 +88,11 @@ export default function MessagesScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
-        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
+        <SegmentedTabs tabs={connections.length > 0 ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
-      {isLoading ? (
+      {tab === 'other' ? (
+        <ConnectionGrid connections={connections} />
+      ) : isLoading ? (
         <LoadingState label="Loading messages…" />
       ) : hasError ? (
         <ErrorState
