@@ -100,3 +100,10 @@ export function isDiallable(input: string): boolean {
   const raw = normalizePhone(input).replace(/[#*]/g, '');
   return raw.replace(/\D/g, '').length >= 3;
 }
+
+/** Number sent to the transfer endpoint: digits, keeping a leading +. Empty when too short to dial. */
+export function transferNumber(input: string): string {
+  const digits = input.replace(/\D/g, '');
+  if (digits.length < 3) return '';
+  return input.trim().startsWith('+') ? `+${digits}` : digits;
+}

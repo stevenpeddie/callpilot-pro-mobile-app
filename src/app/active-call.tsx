@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import {
-  ArrowRight,
+  ArrowRightLeft,
   Database,
   Grip,
   Mic,
@@ -16,6 +16,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -27,12 +28,12 @@ import { CallInsights } from '../components/calls/CallInsights';
 import { ConnectedRing } from '../components/calls/ConnectedRing';
 import { PoorConnectionBanner } from '../components/calls/PoorConnectionBanner';
 import { DialPad } from '../components/calls/DialPad';
+import { TransferSheet } from '../components/calls/TransferSheet';
 import { AppButton } from '../components/ui/AppButton';
 import { AppText } from '../components/ui/AppText';
 import { Avatar } from '../components/ui/Avatar';
 import { popIn, PressableScale, PulsingDot, rise } from '../components/ui/motion';
-import { useContact, useContacts } from '../hooks/useContacts';
-import { callService } from '../services/callService';
+import { useContact } from '../hooks/useContacts';
 import { isExpoGo } from '../services/voipService';
 import { useCallStore } from '../store/callStore';
 import { ACCENT, colors, fontFamily, layout, radius, spacing } from '../theme';
@@ -54,7 +55,6 @@ export default function ActiveCallScreen() {
     useCallStore();
 
   const contact = useContact(activeCall?.contactId);
-  const { data: contacts } = useContacts();
 
   const [elapsed, setElapsed] = useState(0);
   const [keypadOpen, setKeypadOpen] = useState(false);
@@ -96,10 +96,6 @@ export default function ActiveCallScreen() {
     setNoteOpen(false);
   };
 
-  const transferTargets = (contacts ?? []).filter(
-    (c) => c.id !== activeCall.contactId,
-  );
-
   // Live calls show the Telnyx phase until connected; the timer starts then.
   const connected = !isLiveCall || callPhase === 'active' || callPhase === 'held';
   const phaseLabel =
@@ -137,65 +133,68 @@ export default function ActiveCallScreen() {
         <PoorConnectionBanner />
       </View>
 
-      {/* Caller */}
-      <View style={styles.caller}>
-        <Animated.View entering={popIn(40)}>
-          <View style={styles.avatarRing}>
-            <ConnectedRing size={layout.callAvatar} connected={connected}>
-              <Avatar
-                name={activeCall.displayName}
-                size={layout.callAvatar}
-                backgroundColor={colors.line}
-                textColor={colors.textPrimary}
-              />
-            </ConnectedRing>
-          </View>
-        </Animated.View>
-        <Animated.View entering={rise(90)} style={styles.callerTexts}>
-          <AppText style={styles.callerName} color={colors.headerText}>
-            {transferredTo ? `Transferring to ${transferredTo}…` : activeCall.displayName}
-          </AppText>
-          <AppText variant="body" color={colors.headerTextSecondary}>
-            {subtitle}
-          </AppText>
-        </Animated.View>
-      </View>
-
-      {/* ATS card */}
-      {contact?.atsId ? (
-        <Animated.View
-          entering={rise(130)}
-          style={styles.atsCard}
-        >
-          <View style={styles.atsIcon}>
-            <Database size={20} color={colors.secondary} />
-          </View>
-          <View style={styles.atsTexts}>
-            <AppText variant="cardTitle">ATS record open</AppText>
-            <AppText variant="supporting" color={colors.textSecondary} numberOfLines={1}>
-              Open jobs: {contact.openJobs ?? 0}
-              {contact.lastContact
-                ? ` · Last contact: ${new Date(contact.lastContact).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
-                : ''}
+      {/* Details scroll on small phones so they never push the controls under End call. */}
+      <ScrollView style={styles.details} showsVerticalScrollIndicator={false}>
+        {/* Caller */}
+        <View style={styles.caller}>
+          <Animated.View entering={popIn(40)}>
+            <View style={styles.avatarRing}>
+              <ConnectedRing size={layout.callAvatar} connected={connected}>
+                <Avatar
+                  name={activeCall.displayName}
+                  size={layout.callAvatar}
+                  backgroundColor={colors.line}
+                  textColor={colors.textPrimary}
+                />
+              </ConnectedRing>
+            </View>
+          </Animated.View>
+          <Animated.View entering={rise(90)} style={styles.callerTexts}>
+            <AppText style={styles.callerName} color={colors.headerText}>
+              {transferredTo ? `Transferred to ${transferredTo}` : activeCall.displayName}
             </AppText>
-          </View>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`View ATS record for ${contact.name}`}
-            onPress={() =>
-              router.push({ pathname: '/contact/[id]', params: { id: contact.id } })
-            }
-            hitSlop={8}
+            <AppText variant="body" color={colors.headerTextSecondary}>
+              {subtitle}
+            </AppText>
+          </Animated.View>
+        </View>
+
+        {/* ATS card */}
+        {contact?.atsId ? (
+          <Animated.View
+            entering={rise(130)}
+            style={styles.atsCard}
           >
-            <AppText variant="bodyMedium" style={styles.viewLink}>
-              View
-            </AppText>
-          </Pressable>
-        </Animated.View>
-      ) : null}
+            <View style={styles.atsIcon}>
+              <Database size={20} color={colors.secondary} />
+            </View>
+            <View style={styles.atsTexts}>
+              <AppText variant="cardTitle">ATS record open</AppText>
+              <AppText variant="supporting" color={colors.textSecondary} numberOfLines={1}>
+                Open jobs: {contact.openJobs ?? 0}
+                {contact.lastContact
+                  ? ` · Last contact: ${new Date(contact.lastContact).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`
+                  : ''}
+              </AppText>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`View ATS record for ${contact.name}`}
+              onPress={() =>
+                router.push({ pathname: '/contact/[id]', params: { id: contact.id } })
+              }
+              hitSlop={8}
+            >
+              <AppText variant="bodyMedium" style={styles.viewLink}>
+                View
+              </AppText>
+            </Pressable>
+          </Animated.View>
+        ) : null}
 
-      {/* Server context + live text (mobile API) */}
-      <CallInsights callUid={activeMobileCallUuid} connected={!isLiveCall || callPhase === 'active' || callPhase === 'held'} />
+        {/* Server context + live text (mobile API) */}
+        <CallInsights callUid={activeMobileCallUuid} connected={!isLiveCall || callPhase === 'active' || callPhase === 'held'} />
+      </ScrollView>
 
       {/* Controls */}
       <View style={styles.controls}>
@@ -246,7 +245,7 @@ export default function ActiveCallScreen() {
             onPress={toggleHold}
           />
           <CallControlButton
-            icon={<ArrowRight size={22} color={colors.textPrimary} />}
+            icon={<ArrowRightLeft size={22} color={colors.textPrimary} />}
             label="Transfer"
             onPress={() => setTransferOpen(true)}
           />
@@ -300,48 +299,17 @@ export default function ActiveCallScreen() {
         </View>
       </Modal>
 
-      {/* Mock transfer selection */}
-      <Modal visible={transferOpen} transparent animationType="slide" onRequestClose={() => setTransferOpen(false)}>
-        <View style={styles.sheetBackdrop}>
-          <View style={[styles.sheet, { paddingBottom: insets.bottom + spacing.xl }]}>
-            <AppText variant="cardTitle" style={styles.sheetTitle}>
-              Transfer call to…
-            </AppText>
-            {transferTargets.map((target) => (
-              <Pressable
-                key={target.id}
-                accessibilityRole="button"
-                accessibilityLabel={`Transfer to ${target.name}`}
-                onPress={() => {
-                  setTransferOpen(false);
-                  setTransferredTo(target.name);
-                  if (isLiveCall) {
-                    // Server-side transfer (same endpoint the dashboard uses);
-                    // the local leg ends when Telnyx completes the hand-off.
-                    callService
-                      .transferToNumber(target.phone)
-                      .catch(() => setTransferredTo(null));
-                    setTimeout(() => endCall(), 1500);
-                  } else {
-                    // Simulated: hand off, then end the local leg shortly after.
-                    setTimeout(() => endCall(), 1200);
-                  }
-                }}
-                style={({ pressed }) => [styles.transferRow, pressed && styles.pressed]}
-              >
-                <Avatar name={target.name} size={40} />
-                <AppText variant="bodyMedium">{target.name}</AppText>
-              </Pressable>
-            ))}
-            <AppButton
-              label="Cancel"
-              onPress={() => setTransferOpen(false)}
-              variant="secondary"
-              fullWidth
-            />
-          </View>
-        </View>
-      </Modal>
+      <TransferSheet
+        visible={transferOpen}
+        onClose={() => setTransferOpen(false)}
+        onTransferred={(name) => {
+          setTransferOpen(false);
+          setTransferredTo(name);
+          // On a live call the server ends this leg once the hand-off completes;
+          // hanging up here could cut the caller off.
+          if (!isLiveCall) setTimeout(() => endCall(), 1200);
+        }}
+      />
 
       {/* Call note */}
       <Modal visible={noteOpen} transparent animationType="slide" onRequestClose={() => setNoteOpen(false)}>
@@ -458,10 +426,12 @@ const styles = StyleSheet.create({
   viewLink: {
     textDecorationLine: 'underline',
   },
-  controls: {
+  details: {
     flex: 1,
-    justifyContent: 'center',
-    gap: spacing.xxl,
+  },
+  controls: {
+    paddingVertical: spacing.xl,
+    gap: spacing.lg,
   },
   controlRow: {
     flexDirection: 'row',
@@ -478,9 +448,6 @@ const styles = StyleSheet.create({
     backgroundColor: colors.red,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  pressed: {
-    opacity: 0.75,
   },
   sheetBackdrop: {
     flex: 1,
@@ -499,12 +466,6 @@ const styles = StyleSheet.create({
   },
   sheetTitle: {
     marginBottom: spacing.sm,
-  },
-  transferRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    paddingVertical: spacing.sm,
   },
   noteInput: {
     backgroundColor: colors.surface,

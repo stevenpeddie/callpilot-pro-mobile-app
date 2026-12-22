@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { formatPhone, formatUk } from '../src/utils/formatPhone.ts';
+import { formatPhone, formatUk, transferNumber } from '../src/utils/formatPhone.ts';
 import { friendlyCallError, lineStatusText, retryAfterSeconds } from '../src/utils/lineStatus.ts';
 
 test('UK numbers are grouped the way they are written', () => {
@@ -40,4 +40,11 @@ test('raw provider errors never reach the keypad', () => {
   assert.equal(lineStatusText('online', raw), null);
   assert.equal(lineStatusText('offline', 'FanoutWriteIncomplete'), 'Line offline, reconnecting…');
   assert.doesNotMatch(friendlyCallError(new Error(raw)), /throttled|seconds/);
+});
+
+test('transfer numbers are sent as digits with an optional leading +', () => {
+  assert.equal(transferNumber(' +44 7700 900456 '), '+447700900456');
+  assert.equal(transferNumber('07700 900-456'), '07700900456');
+  assert.equal(transferNumber('abc'), '');
+  assert.equal(transferNumber('+'), '');
 });
