@@ -59,6 +59,7 @@ export function DialButton({ state, disabled = false, onPress }: DialButtonProps
     <View style={styles.wrap}>
       <Animated.View pointerEvents="none" style={[styles.pulse, pulse]} />
       <PressableScale
+        silent // own dial tone
         accessibilityRole="button"
         accessibilityLabel={state === 'idle' ? 'Call' : state === 'ringing' ? 'Calling' : 'Connected'}
         accessibilityState={{ disabled }}

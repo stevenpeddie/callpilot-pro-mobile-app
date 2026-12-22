@@ -53,9 +53,9 @@ test('calls saved without a kind fall back to their direction', () => {
   assert.equal(callKindOf({ direction: 'incoming' }), 'received');
 });
 
-test('day headers are TODAY, YESTERDAY, then the date', () => {
+test('day headers are Today, Yesterday, then the date', () => {
   const now = new Date(2026, 11, 8, 12, 0, 0);
-  assert.equal(callDayLabel(new Date(2026, 11, 8, 9, 0).toISOString(), now), 'TODAY');
-  assert.equal(callDayLabel(new Date(2026, 11, 7, 23, 0).toISOString(), now), 'YESTERDAY');
-  assert.equal(callDayLabel(new Date(2026, 11, 6, 9, 0).toISOString(), now), '6 DEC');
+  assert.equal(callDayLabel(new Date(2026, 11, 8, 9, 0).toISOString(), now), 'Today');
+  assert.equal(callDayLabel(new Date(2026, 11, 7, 23, 0).toISOString(), now), 'Yesterday');
+  assert.equal(callDayLabel(new Date(2026, 11, 6, 9, 0).toISOString(), now), '6 Dec');
 });

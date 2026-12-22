@@ -4,11 +4,11 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CallListItem } from '../../components/calls/CallListItem';
 import { VoicemailCard } from '../../components/calls/VoicemailCard';
+import { ContactFormSheet, type ContactFormResult } from '../../components/contacts/ContactFormSheet';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { AppButton } from '../../components/ui/AppButton';
 import { AppText } from '../../components/ui/AppText';
-import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
@@ -19,9 +19,11 @@ import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
+import { contactService } from '../../services/contactService';
 import { feedback } from '../../services/feedback';
 import { ACCENT, layout, spacing } from '../../theme';
 import { Call, Contact } from '../../types';
+import { emptyContactForm } from '../../utils/contactEdit';
 import { findContactByPhone } from '../../utils/contactLookup';
 import { callDayLabel, callKindOf, isUnansweredKind } from '../../utils/callKind';
 
@@ -122,6 +124,13 @@ export default function CallsScreen() {
     startCall(phoneNumber, contact);
   };
 
+  const addContact = async ({ form, kind }: ContactFormResult) => {
+    const id = await contactService.createContact(form, kind);
+    feedback.success();
+    void refetch();
+    router.push({ pathname: '/contact/[id]', params: { id } });
+  };
+
   const openCall = (call: Call) => {
     const contact = contactForCall(call);
     if (contact) {
@@ -138,7 +147,7 @@ export default function CallsScreen() {
 
   const header = <ScreenHeader title="Calls" />;
 
-  // Calls grouped under TODAY / YESTERDAY / date labels, newest first.
+  // Calls grouped under Today / Yesterday / date labels, newest first.
   const rows = useMemo(() => groupByDay(filteredCalls), [filteredCalls]);
 
   let body: React.ReactNode;
@@ -244,13 +253,12 @@ export default function CallsScreen() {
       </View>
       <View style={styles.list}>{body}</View>
 
-      <ConfirmationModal
+      <ContactFormSheet
         visible={addNumber !== null}
-        title="Add to ATS"
-        message={`Create a new ATS contact for ${addNumber ?? ''}?`}
-        confirmLabel="Add contact"
-        onConfirm={() => setAddNumber(null)}
-        onCancel={() => setAddNumber(null)}
+        mode="add"
+        initial={emptyContactForm(addNumber ?? '')}
+        onClose={() => setAddNumber(null)}
+        onSave={addContact}
       />
     </ScreenContainer>
   );

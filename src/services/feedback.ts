@@ -23,6 +23,14 @@ const SOURCES: Record<SoundName, number> = {
 };
 
 const players: Partial<Record<SoundName, AudioPlayer>> = {};
+
+/**
+ * Button and keypad clicks: a few players per sound, rewound after each use,
+ * so the click is instant and fast presses never cut each other off.
+ */
+const CLICK_PLAYERS = 4;
+const REWIND_MS = 200;
+const clicks: Partial<Record<SoundName, { pool: AudioPlayer[]; next: number }>> = {};
 let audioModeSet = false;
 
 function inCall(): boolean {
@@ -59,6 +67,37 @@ async function play(name: SoundName, { duringCall = false } = {}): Promise<void>
   }
 }
 
+async function click(name: 'tap' | 'key'): Promise<void> {
+  if (!soundsOn() || inCall()) return;
+  try {
+    if (!audioModeSet) {
+      audioModeSet = true;
+      await setAudioModeAsync({ playsInSilentMode: false, interruptionMode: 'mixWithOthers' });
+    }
+    const set = (clicks[name] ??= {
+      pool: Array.from({ length: CLICK_PLAYERS }, () => {
+        const player = createAudioPlayer(SOURCES[name]);
+        player.volume = 0.6;
+        return player;
+      }),
+      next: 0,
+    });
+    const player = set.pool[set.next];
+    set.next = (set.next + 1) % CLICK_PLAYERS;
+    player.play();
+    setTimeout(() => {
+      try {
+        player.pause();
+        void player.seekTo(0).catch(() => undefined);
+      } catch {
+        // Player already gone: nothing to rewind.
+      }
+    }, REWIND_MS);
+  } catch {
+    // UI sounds are decoration: never let them break an action.
+  }
+}
+
 function impact(style: Haptics.ImpactFeedbackStyle, { duringCall = false } = {}) {
   if (!hapticsOn() || (!duringCall && inCall())) return;
   void Haptics.impactAsync(style).catch(() => undefined);
@@ -70,19 +109,19 @@ function notify(type: Haptics.NotificationFeedbackType, { duringCall = false } =
 }
 
 export const feedback = {
-  /** Tab bar: light tap + soft click. */
-  tab() {
+  /** Any button, tab or switch: light tap + soft phone click. Silent during a call. */
+  press() {
     impact(Haptics.ImpactFeedbackStyle.Light);
-    void play('tap');
+    void click('tap');
   },
   /**
-   * Keypad key: light haptic + short key tone. On the in-call keypad only the
+   * Keypad key: light haptic + soft key click. On the in-call keypad only the
    * haptic fires — the call itself carries the DTMF tone, and UI audio must
    * never touch the live call's audio session.
    */
   key(duringCall = false) {
     impact(Haptics.ImpactFeedbackStyle.Light, { duringCall });
-    if (!duringCall) void play('key');
+    if (!duringCall) void click('key');
   },
   /** Dial button pressed: medium haptic + soft "connect" tone. */
   dial() {

@@ -114,7 +114,7 @@ export default function CallOutcomeScreen() {
                 accessibilityRole="radio"
                 accessibilityState={{ selected }}
                 onPress={() => {
-                  feedback.tab();
+                  feedback.press();
                   setOutcome(o.value);
                 }}
                 style={[

@@ -26,6 +26,7 @@ export function DialPadKey({
   const [pressed, setPressed] = useState(false);
   return (
     <PressableScale
+      silent // own key click
       accessibilityRole="button"
       accessibilityLabel={letters ? `${digit}, ${letters}` : digit}
       onPressIn={() => {

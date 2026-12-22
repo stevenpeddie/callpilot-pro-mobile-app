@@ -31,7 +31,7 @@ export default function AlertsScreen() {
     void load();
   }, [load]);
 
-  // Newest first, one section per day: TODAY, YESTERDAY, 12 MARCH.
+  // Newest first, one section per day: Today, Yesterday, 12 Mar.
   const rows = useMemo<Row[]>(() => {
     const out: Row[] = [];
     let lastDay = '';

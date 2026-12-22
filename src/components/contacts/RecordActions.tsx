@@ -1,7 +1,6 @@
 import { Mail, MessageCircle, MessageSquare, Phone } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { feedback } from '../../services/feedback';
 import { ACCENT, colors, fontFamily, radius, spacing } from '../../theme';
 import { AppText } from '../ui/AppText';
 import { PressableScale } from '../ui/motion';
@@ -30,7 +29,6 @@ export function RecordActions({ onCall, onWhatsApp, onSms, onEmail }: RecordActi
           key={label}
           accessibilityRole="button"
           accessibilityLabel={label}
-          onPressIn={() => feedback.refreshed()}
           onPress={onPress}
           scaleTo={0.95}
           style={[styles.button, { backgroundColor: colour }]}

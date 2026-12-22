@@ -1,5 +1,6 @@
 import React from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
+import { feedback } from '../../services/feedback';
 import { colors, spacing } from '../../theme';
 import { AppText } from './AppText';
 
@@ -25,7 +26,10 @@ export function ToggleRow({ title, subtitle, value, onToggle }: ToggleRowProps) 
       <Switch
         accessibilityLabel={title}
         value={value}
-        onValueChange={onToggle}
+        onValueChange={() => {
+          feedback.press();
+          onToggle();
+        }}
         trackColor={{ false: '#D5D9DF', true: colors.mint }}
         thumbColor="#FFFFFF"
       />

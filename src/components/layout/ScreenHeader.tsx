@@ -5,6 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuthStore } from '../../store/authStore';
 import { useSettingsStore } from '../../store/settingsStore';
+import { feedback } from '../../services/feedback';
 import { colors, fontFamily, spacing } from '../../theme';
 import { getInitials } from '../../utils/getInitials';
 import { AppText } from '../ui/AppText';
@@ -54,6 +55,7 @@ export function ScreenHeader({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Back"
+            onPressIn={feedback.press}
             onPress={() => (router.canGoBack() ? router.back() : router.navigate('/(tabs)/calls'))}
             hitSlop={10}
             style={({ pressed }) => [styles.back, pressed && styles.pressed]}
@@ -70,6 +72,7 @@ export function ScreenHeader({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Status: ${available ? 'Available' : 'Do not disturb'}. Open settings`}
+              onPressIn={feedback.press}
               onPress={openSettings}
               hitSlop={6}
               style={({ pressed }) => [styles.chip, pressed && styles.pressed]}
@@ -82,6 +85,7 @@ export function ScreenHeader({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Settings and profile"
+              onPressIn={feedback.press}
               onPress={openSettings}
               hitSlop={4}
               style={({ pressed }) => [styles.me, pressed && styles.pressed]}

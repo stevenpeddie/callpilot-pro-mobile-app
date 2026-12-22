@@ -1,6 +1,5 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { feedback } from '../../services/feedback';
 import { ACCENT, colors, fontFamily, layout } from '../../theme';
 import type { ContactCategory } from '../../types';
 import { AppText } from '../ui/AppText';
@@ -34,7 +33,6 @@ export function FilterChips({ value, onChange }: FilterChipsProps) {
             accessibilityState={{ selected: active }}
             onPress={() => {
               if (active) return;
-              feedback.refreshed();
               onChange(chip.key);
             }}
             scaleTo={0.95}

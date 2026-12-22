@@ -3,6 +3,7 @@ import { useRouter } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { feedback } from '../../services/feedback';
 import { colors, radius, spacing } from '../../theme';
 import { AppText } from '../ui/AppText';
 
@@ -42,6 +43,7 @@ export function DetailHeader({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Go back"
+            onPressIn={feedback.press}
             onPress={goBack}
             hitSlop={10}
             style={({ pressed }) => [styles.back, pressed && styles.pressed]}

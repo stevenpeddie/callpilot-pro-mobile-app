@@ -4,7 +4,7 @@ import { Pencil, Star } from 'lucide-react-native';
 import React, { useState } from 'react';
 import { Alert, Linking, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { ChangeNumberSheet } from '../../components/contacts/ChangeNumberSheet';
+import { ContactFormSheet, type ContactFormResult } from '../../components/contacts/ContactFormSheet';
 import { DocumentRow } from '../../components/contacts/DocumentRow';
 import { RecordActions } from '../../components/contacts/RecordActions';
 import { StandaloneTabBar } from '../../components/layout/BottomTabBar';
@@ -29,11 +29,13 @@ import { ACCENT, colors, fontFamily, layout, radius, spacing } from '../../theme
 import { ATSDocument } from '../../types';
 import {
   cleanName,
+  companyName,
   contactSubtitle,
   initials,
   isNumberChangeOpen,
   numberChangeText,
 } from '../../utils/contactDisplay';
+import type { ContactForm } from '../../utils/contactEdit';
 import { formatPhone } from '../../utils/formatPhone';
 
 export default function ContactRecordScreen() {
@@ -44,9 +46,9 @@ export default function ContactRecordScreen() {
   // Optimistic favourite state; null = follow the loaded record.
   const [favouriteOverride, setFavouriteOverride] = useState<boolean | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  // Number saved from the Change Number sheet (or restored by Undo) until the record reloads.
+  // Number restored by Undo until the record reloads.
   const [phoneOverride, setPhoneOverride] = useState<string | null>(null);
-  const [changingNumber, setChangingNumber] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [bannerDismissed, setBannerDismissed] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [undoFailed, setUndoFailed] = useState(false);
@@ -115,10 +117,23 @@ export default function ContactRecordScreen() {
       .catch(() => Alert.alert('Delete contact', 'Could not delete this contact.'));
   };
 
-  const saveNumber = async (mobile: string, keepOld: boolean) => {
-    const saved = await contactService.changeNumber(contact.id, mobile, keepOld);
-    setPhoneOverride(saved.phone || mobile);
-    setBannerDismissed(true);
+  const original: ContactForm = {
+    name: contact.name,
+    company: companyName(contact.company),
+    email: contact.email ?? '',
+    phone: shownNumber,
+  };
+
+  const saveContact = async ({ form, keepOld }: ContactFormResult) => {
+    try {
+      await contactService.updateContact(contact.id, form, original, keepOld);
+    } catch (error) {
+      // Part of it may have saved: show what the server holds now.
+      refreshContact();
+      throw error;
+    }
+    setPhoneOverride(null);
+    if (form.phone.trim() !== original.phone) setBannerDismissed(true);
     feedback.success();
     refreshContact();
   };
@@ -199,19 +214,23 @@ export default function ContactRecordScreen() {
           ) : null}
           <PressableScale
             accessibilityRole="button"
-            accessibilityLabel={shownNumber ? `Change number ${shownNumber}` : 'Add a number'}
-            onPressIn={() => feedback.refreshed()}
-            onPress={() => setChangingNumber(true)}
+            accessibilityLabel={`Edit ${name}`}
+            onPress={() => setEditing(true)}
             scaleTo={0.95}
             hitSlop={6}
             style={styles.changeButton}
           >
             <Pencil size={14} color={colors.headerText} />
             <AppText style={styles.changeLabel} color={colors.headerText}>
-              {shownNumber ? 'Change' : 'Add number'}
+              Edit
             </AppText>
           </PressableScale>
         </View>
+        {contact.email ? (
+          <AppText variant="supporting" color={colors.headerText} selectable numberOfLines={1}>
+            {contact.email}
+          </AppText>
+        ) : null}
       </View>
       {showBanner && numberChange ? (
         <Animated.View entering={rise(0, 240)} style={styles.banner}>
@@ -274,7 +293,6 @@ export default function ContactRecordScreen() {
           <PressableScale
             accessibilityRole="link"
             accessibilityLabel="Open In CRM / ATS"
-            onPressIn={() => feedback.refreshed()}
             onPress={openInAts}
             scaleTo={0.95}
             style={styles.atsButton}
@@ -285,20 +303,22 @@ export default function ContactRecordScreen() {
 
         <View style={styles.deleteWrap}>
           <AppButton
-            label="Delete contact"
+            label="Delete Contact"
             variant="danger"
+            compact
             onPress={() => setConfirmingDelete(true)}
             fullWidth
           />
         </View>
       </Animated.View>
 
-      <ChangeNumberSheet
-        visible={changingNumber}
-        name={name}
-        current={shownNumber}
-        onClose={() => setChangingNumber(false)}
-        onSave={saveNumber}
+      <ContactFormSheet
+        visible={editing}
+        mode="edit"
+        initial={original}
+        showCompany={contact.category !== 'candidate' && contact.category !== 'staff'}
+        onClose={() => setEditing(false)}
+        onSave={saveContact}
       />
 
       <ConfirmationModal

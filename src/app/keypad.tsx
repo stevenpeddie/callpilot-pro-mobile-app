@@ -143,6 +143,7 @@ export default function KeypadScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Delete last digit"
+                onPressIn={() => feedback.key()}
                 onPress={deleteDigit}
                 onLongPress={clearDialedNumber}
                 hitSlop={10}

@@ -90,10 +90,8 @@ function TabItem({ config: { label, Icon }, active, badge, onPress }: TabItemPro
       accessibilityRole="tab"
       accessibilityLabel={badge ? `${label}, ${badge} new` : label}
       accessibilityState={{ selected: active }}
-      onPress={() => {
-        if (!active) feedback.tab();
-        onPress();
-      }}
+      onPressIn={feedback.press}
+      onPress={onPress}
       style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
     >
       <Animated.View style={popStyle}>

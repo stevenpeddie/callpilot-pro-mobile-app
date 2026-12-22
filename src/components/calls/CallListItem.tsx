@@ -87,6 +87,7 @@ export function CallListItem({ call, contact, onPress, onCallBack }: CallListIte
       </AppText>
       {onCallBack ? (
         <PressableScale
+          silent // own dial tone
           accessibilityRole="button"
           accessibilityLabel={`Call ${title}`}
           onPress={onCallBack}

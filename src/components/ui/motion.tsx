@@ -10,6 +10,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
 
 export const AnimatedPressableBase = Animated.createAnimatedComponent(Pressable);
 
@@ -118,16 +119,19 @@ export const listLayout = LinearTransition.duration(200)
 interface PressableScaleProps extends Omit<PressableProps, 'style'> {
   /** How far the element shrinks while pressed. */
   scaleTo?: number;
+  /** No click: list rows, and buttons that already have their own sound. */
+  silent?: boolean;
   style?: StyleProp<ViewStyle>;
   children?: React.ReactNode;
 }
 
 /**
- * Pressable with springy scale feedback — the app-wide replacement for
- * opacity-only pressed states.
+ * Pressable with springy scale feedback and the button click — the app-wide
+ * replacement for opacity-only pressed states.
  */
 export function PressableScale({
   scaleTo = 0.97,
+  silent = false,
   style,
   onPressIn,
   onPressOut,
@@ -149,6 +153,7 @@ export function PressableScale({
         // documented pattern; the React Compiler lint can't see that.
         // eslint-disable-next-line react-hooks/immutability
         scale.value = withTiming(scaleTo, { duration: 120, easing: easeOut, reduceMotion: ReduceMotion.System });
+        if (!silent) feedback.press();
         onPressIn?.(event);
       }}
       onPressOut={(event) => {

@@ -83,13 +83,13 @@ export function callDetailLine(
   return parts.join(' · ');
 }
 
-/** Section header: TODAY / YESTERDAY / 6 DEC. */
+/** Section header: Today / Yesterday / 6 Dec. */
 export function callDayLabel(iso: string, now: Date = new Date()): string {
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return 'EARLIER';
+  if (Number.isNaN(date.getTime())) return 'Earlier';
   const start = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
   const days = Math.round((start(now) - start(date)) / 86400000);
-  if (days === 0) return 'TODAY';
-  if (days === 1) return 'YESTERDAY';
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).toUpperCase();
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }

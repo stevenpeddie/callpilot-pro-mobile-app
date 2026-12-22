@@ -1,7 +1,6 @@
 import { Phone } from 'lucide-react-native';
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { feedback } from '../../services/feedback';
 import { ACCENT, colors, layout } from '../../theme';
 import type { DisplayContact } from '../../utils/contactDisplay';
 import { AppText } from '../ui/AppText';
@@ -19,6 +18,7 @@ export function ContactListItem({ row, onPress, onCall }: ContactListItemProps) 
   return (
     <View style={styles.row}>
       <PressableScale
+        silent
         accessibilityRole="button"
         accessibilityLabel={`Open record for ${row.name}`}
         onPress={onPress}
@@ -38,7 +38,6 @@ export function ContactListItem({ row, onPress, onCall }: ContactListItemProps) 
       <PressableScale
         accessibilityRole="button"
         accessibilityLabel={`Call ${row.name}`}
-        onPressIn={() => feedback.refreshed()}
         onPress={onCall}
         scaleTo={0.95}
         hitSlop={8}

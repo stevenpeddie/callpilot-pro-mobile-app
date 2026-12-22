@@ -15,13 +15,11 @@ export const typography: Record<string, TextStyle> = {
   screenTitle: { fontFamily: fontFamily.extrabold, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
   /** 22 / 800 — section headings, names on call screens. */
   heading: { fontFamily: fontFamily.extrabold, fontSize: 22, lineHeight: 28, letterSpacing: -0.3 },
-  /** 12 / 800 uppercase — list section labels ("TODAY"). */
+  /** 13 / 800 — list section labels ("Today"), never in capitals. */
   sectionTitle: {
     fontFamily: fontFamily.extrabold,
-    fontSize: 12,
-    lineHeight: 16,
-    letterSpacing: 0.96,
-    textTransform: 'uppercase',
+    fontSize: 13,
+    lineHeight: 17,
   },
   /** 15 / 700 — names in lists. */
   cardTitle: { fontFamily: fontFamily.bold, fontSize: 15, lineHeight: 20 },

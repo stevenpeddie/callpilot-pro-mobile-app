@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
 import { colors, fontFamily, spacing } from '../../theme';
 import { AppText } from './AppText';
 
@@ -18,6 +19,8 @@ interface SegmentedTabsProps<T extends string> {
    * Messages: All AI Blue, WhatsApp Mint, SMS AI Blue, Email Amber.
    */
   selectedColors?: Partial<Record<T, string>>;
+  /** Lower tabs for forms and settings rows. */
+  compact?: boolean;
 }
 
 const PAD = spacing.xs;
@@ -31,6 +34,7 @@ export function SegmentedTabs<T extends string>({
   selected,
   onSelect,
   selectedColors,
+  compact = false,
 }: SegmentedTabsProps<T>) {
   const [containerWidth, setContainerWidth] = useState(0);
   const tabWidth = containerWidth > 0 ? (containerWidth - PAD * 2) / tabs.length : 0;
@@ -70,8 +74,9 @@ export function SegmentedTabs<T extends string>({
             key={tab.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
+            onPressIn={feedback.press}
             onPress={() => onSelect(tab.key)}
-            style={styles.tab}
+            style={[styles.tab, compact && styles.tabCompact]}
           >
             <AppText
               style={active ? styles.labelActive : styles.label}
@@ -113,6 +118,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     height: 40,
     paddingHorizontal: spacing.sm,
+  },
+  tabCompact: {
+    height: 32,
   },
   label: {
     fontFamily: fontFamily.semibold,

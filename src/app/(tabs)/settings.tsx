@@ -17,6 +17,7 @@ import { ConfirmationModal } from '../../components/ui/ConfirmationModal';
 import { Divider } from '../../components/ui/Divider';
 import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
+import { SettingsRow } from '../../components/ui/SettingsRow';
 import { ToggleRow } from '../../components/ui/ToggleRow';
 import { authService } from '../../services/authService';
 import { notificationService } from '../../services/notificationService';
@@ -27,8 +28,7 @@ import { useSettingsStore } from '../../store/settingsStore';
 import { useCallStore } from '../../store/callStore';
 import { reloadAppAsync } from 'expo';
 import { pushPreferences } from '../../services/preferencesSync';
-import { colors, fontFamily, isDarkAppearance, spacing, writeAppearance, type Appearance } from '../../theme';
-import { formatPhone } from '../../utils/formatPhone';
+import { ACCENT, colors, isDarkAppearance, radius, spacing, writeAppearance, type Appearance } from '../../theme';
 import { OutOfHoursDestination } from '../../types';
 
 /**
@@ -42,6 +42,8 @@ const APPEARANCE_TABS = [
   { key: 'white' as const, label: 'Light' },
   { key: 'black' as const, label: 'Dark' },
 ];
+
+const APPEARANCE_FILL = { white: ACCENT.aiBlue, black: ACCENT.aiBlue };
 
 const STATUS_TABS = [
   { key: 'available' as const, label: 'Available' },
@@ -64,8 +66,6 @@ export default function SettingsScreen() {
   const pushDetail = useCallStore((state) => state.pushDetail);
   const [checkingPush, setCheckingPush] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  /** The user's own saved mobile; the API has no other per-user number. */
-  const [ownNumber, setOwnNumber] = useState('');
   const [callPushDiagnostics, setCallPushDiagnostics] = useState(() => nativeCallPush.getDiagnostics());
 
   const [hoursPickerOpen, setHoursPickerOpen] = useState(false);
@@ -89,25 +89,21 @@ export default function SettingsScreen() {
       <BrandBorder />
     </>
   );
-  const available = settings.availability === 'available';
 
   return (
     <ScreenContainer header={header} scrollable>
       <View style={styles.profile}>
-        <Avatar name={user?.name || 'Me'} size={52} backgroundColor={colors.onAccent} textColor={colors.primaryDark} />
+        <Avatar name={user?.name || 'Me'} size={44} />
         <View style={styles.profileTexts}>
-          <AppText variant="cardTitle" color={colors.onAccent} numberOfLines={1}>
+          <AppText variant="cardTitle" numberOfLines={1}>
             {user?.name || 'Your account'}
           </AppText>
-          <AppText variant="supporting" color={colors.onAccent} numberOfLines={1}>
-            {ownNumber ? formatPhone(ownNumber) : user?.email ?? ''}
-          </AppText>
+          {user?.email ? (
+            <AppText variant="supporting" numberOfLines={1}>
+              {user.email}
+            </AppText>
+          ) : null}
         </View>
-        {SHOW_LOCAL_ONLY_SETTINGS ? <View style={[styles.profilePill, { backgroundColor: available ? colors.mint : colors.amber }]}>
-          <AppText style={styles.profilePillText} color={colors.white}>
-            {available ? 'Available' : 'Busy'}
-          </AppText>
-        </View> : null}
       </View>
 
       {SHOW_LOCAL_ONLY_SETTINGS ? <>
@@ -150,9 +146,10 @@ export default function SettingsScreen() {
       </> : null}
 
       <Animated.View entering={rise(100)}>
-      <SectionHeader title="Calls" titleCase />
-      <Card>
-        {Platform.OS === 'android' ? <>
+      <SectionHeader title="Calls" />
+      <Card padded={false} style={styles.group}>
+        <CallForwardingSetting />
+        {Platform.OS === 'android' ? <View style={styles.android}>
           <AppText variant="cardTitle">Incoming Calls</AppText>
           <AppText variant="supporting">
             {pushReady ? 'Ready' : pushDetail || 'Checking…'}
@@ -177,9 +174,7 @@ export default function SettingsScreen() {
             setCallPushDiagnostics(nativeCallPush.getDiagnostics());
             setShowDiagnostics(true);
           }} />
-          <Divider />
-        </> : null}
-        <CallForwardingSetting onNumberLoaded={setOwnNumber} />
+        </View> : null}
         {SHOW_LOCAL_ONLY_SETTINGS ? <>
         <Divider />
         <ToggleRow
@@ -204,35 +199,41 @@ export default function SettingsScreen() {
         />
         </> : null}
       </Card>
-      </Animated.View>
 
-      <Animated.View entering={rise(120)}>
-      <SectionHeader title="Appearance" titleCase />
-      <SegmentedTabs
-        tabs={APPEARANCE_TABS}
-        selected={isDarkAppearance ? 'black' : 'white'}
-        onSelect={(value: Appearance) => {
-          if (value === (isDarkAppearance ? 'black' : 'white')) return;
-          writeAppearance(value);
-          pushPreferences({ appearance: value });
-          // Colours are fixed per session, so the app restarts once to apply them.
-          void reloadAppAsync('Appearance changed').catch(() => undefined);
-        }}
-      />
-      <SectionHeader title="Sounds And Haptics" titleCase />
-      <Card>
-        <ToggleRow
+      <SectionHeader title="App" />
+      <Card padded={false} style={styles.group}>
+        <SettingsRow title="Alerts" divider={false} onPress={() => router.push('/alert-settings')} />
+        <SettingsRow
+          title="Appearance"
+          right={
+            <View style={styles.appearance}>
+              <SegmentedTabs
+                tabs={APPEARANCE_TABS}
+                selected={isDarkAppearance ? 'black' : 'white'}
+                selectedColors={APPEARANCE_FILL}
+                compact
+                onSelect={(value: Appearance) => {
+                  if (value === (isDarkAppearance ? 'black' : 'white')) return;
+                  writeAppearance(value);
+                  pushPreferences({ appearance: value });
+                  // Colours are fixed per session, so the app restarts once to apply them.
+                  void reloadAppAsync('Appearance changed').catch(() => undefined);
+                }}
+              />
+            </View>
+          }
+        />
+        <SettingsRow
           title="Sounds"
-          value={settings.soundsEnabled}
+          on={settings.soundsEnabled}
           onToggle={() => {
             settings.toggleSounds();
             pushPreferences({ sounds: !settings.soundsEnabled });
           }}
         />
-        <Divider />
-        <ToggleRow
+        <SettingsRow
           title="Haptics"
-          value={settings.hapticsEnabled}
+          on={settings.hapticsEnabled}
           onToggle={() => {
             settings.toggleHaptics();
             pushPreferences({ haptics: !settings.hapticsEnabled });
@@ -262,9 +263,10 @@ export default function SettingsScreen() {
       />
       </> : null}
       <AppButton
-        label="Sign out"
+        label="Sign Out"
         onPress={() => setSignOutOpen(true)}
         variant="danger"
+        compact
         fullWidth
         style={styles.signOut}
       />
@@ -320,26 +322,25 @@ const styles = StyleSheet.create({
   profile: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    // Dark account card in both appearances.
-    backgroundColor: isDarkAppearance ? colors.lightGrey : '#000000',
-    borderRadius: 18,
-    padding: 16,
+    gap: spacing.md,
     marginTop: spacing.lg,
   },
   profileTexts: {
     flex: 1,
     minWidth: 0,
-    gap: 2,
   },
-  profilePill: {
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  group: {
+    borderRadius: radius.lg,
+    overflow: 'hidden',
   },
-  profilePillText: {
-    fontFamily: fontFamily.extrabold,
-    fontSize: 12,
+  appearance: {
+    width: 148,
+  },
+  android: {
+    gap: spacing.sm,
+    padding: spacing.lg,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.divider,
   },
   hoursRow: {
     flexDirection: 'row',
