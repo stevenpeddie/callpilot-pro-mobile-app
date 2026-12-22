@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
+import { Plus } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
@@ -7,6 +8,7 @@ import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
 import { ConnectionGrid, CONNECTIONS_QUERY } from '../../components/messages/ConnectionGrid';
 import { ConversationListItem } from '../../components/messages/ConversationListItem';
+import { AppButton } from '../../components/ui/AppButton';
 import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
@@ -16,7 +18,7 @@ import { useContacts } from '../../hooks/useContacts';
 import { connectionService } from '../../services/connectionService';
 import { mergeConversationsByContact } from '../../services/mappers';
 import { useMessageStore } from '../../store/messageStore';
-import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, spacing } from '../../theme';
+import { ACCENT, CHANNEL_COLOUR, CHANNEL_LABEL, colors, spacing } from '../../theme';
 
 type MessagesTab = 'all' | 'whatsapp' | 'sms' | 'email' | 'other';
 
@@ -90,6 +92,16 @@ export default function MessagesScreen() {
       <View style={styles.tabs}>
         <SegmentedTabs tabs={connections.length > 0 ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
+      {connections.length > 0 && tab !== 'other' ? (
+        <AppButton
+          label="Connect To"
+          iconLeft={<Plus size={18} color={colors.onAccent} strokeWidth={2.6} />}
+          onPress={() => setTab('other')}
+          fullWidth
+          compact
+          style={styles.connect}
+        />
+      ) : null}
       {tab === 'other' ? (
         <ConnectionGrid connections={connections} />
       ) : isLoading ? (
@@ -141,6 +153,11 @@ export default function MessagesScreen() {
 }
 
 const styles = StyleSheet.create({
+  connect: {
+    alignSelf: 'auto',
+    marginHorizontal: 20,
+    marginBottom: spacing.sm,
+  },
   tabs: {
     paddingHorizontal: 20,
     paddingBottom: spacing.sm,
