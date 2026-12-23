@@ -1,0 +1,95 @@
+# Builds the iPhone app in this repository's own GitHub, without an Expo account.
+# 1. "check" compiles the app. It needs no Apple login.
+# 2. "testflight" signs it and sends it to TestFlight, once these repository secrets exist:
+#    ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the full text of the App Store Connect API key, Admin access).
+name: iPhone TestFlight
+on:
+  push:
+    branches: [iphone-incoming-calls]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: iphone-testflight
+  cancel-in-progress: true
+env:
+  EXPO_PUBLIC_API_URL: https://api.callpilot.pro/api/v1
+  EXPO_NO_TELEMETRY: '1'
+  APP_VERSION: '1.0.2'
+  TEAM_ID: NMY95LH29W
+jobs:
+  check:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    outputs:
+      can_sign: ${{ steps.keys.outputs.ready }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - id: keys
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -n "$KEY" ] && [ -n "$ID" ] && [ -n "$ISSUER" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "Apple key not added yet: compiling only."; fi
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npx expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: ios
+      - name: Compile
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace ios/CallPilot.xcworkspace -scheme CallPilot -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO build | tee build.log | grep -E "error:|warning: .*callpilot-keepalive|BUILD" || { tail -60 build.log; exit 1; }
+  testflight:
+    needs: check
+    if: needs.check.outputs.can_sign == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: npx expo prebuild --platform ios --no-install
+      - run: pod install
+        working-directory: ios
+      - name: Version and signing entitlement
+        run: |
+          # Xcode changes this to production when it signs for TestFlight.
+          /usr/libexec/PlistBuddy -c "Set :aps-environment development" ios/CallPilot/CallPilot.entitlements
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $APP_VERSION" ios/CallPilot/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $((1000 + GITHUB_RUN_NUMBER)).${GITHUB_RUN_ATTEMPT}" ios/CallPilot/Info.plist
+      - name: Sign and send to TestFlight
+        env:
+          KEY: ${{ secrets.ASC_KEY_P8 }}
+          ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          umask 077
+          KEYFILE="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$KEYFILE"' EXIT
+          printf '%s\n' "$KEY" > "$KEYFILE"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEYFILE" -authenticationKeyID "$ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild -workspace ios/CallPilot.xcworkspace -scheme CallPilot -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/CallPilot.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGN_STYLE=Automatic "${AUTH[@]}" archive > archive.log 2>&1 || { grep -E "error:|ARCHIVE" archive.log; tail -40 archive.log; exit 1; }
+          cat > "$RUNNER_TEMP/export.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/CallPilot.xcarchive" -exportPath "$RUNNER_TEMP/export" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" "${AUTH[@]}"
