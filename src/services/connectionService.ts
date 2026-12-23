@@ -4,7 +4,7 @@ import { SERVICE_MODE, mockDelay } from './config';
 /**
  * Messages > Other: social media, Google and the rest. The CallPilot server
  * says which connections this business can have and their state
- * (GET M connections/), so nothing shows here that cannot be tapped.
+ * (GET M connections/). Until the server has that address, the standard list shows.
  */
 export type ConnectionKey =
   | 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'telegram'
@@ -24,6 +24,15 @@ export const CONNECTION_KEYS: ConnectionKey[] = [
 ];
 const STATES: ConnectionState[] = ['available', 'connected', 'requested'];
 const PATH = '/jigsaw/mobile/connections/';
+/** TikTok's messaging API is not open to UK businesses, so only the server can add it. */
+const STANDARD: Connection[] = CONNECTION_KEYS.filter((key) => key !== 'tiktok').map((key) => ({ key, state: 'available' }));
+
+/** The server cannot connect this one yet. */
+export class ConnectionNotReadyError extends Error {
+  constructor() {
+    super('Not available to connect yet.');
+  }
+}
 
 export function toConnections(data: unknown): Connection[] {
   const results = (data as { results?: unknown } | null)?.results;
@@ -40,7 +49,8 @@ const liveService = {
     try {
       return toConnections(await apiRequest<unknown>(PATH));
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return [];
+      if (error instanceof ApiError && error.status === 404) return STANDARD;
+      if (error instanceof ApiError && error.status === 403) return [];
       throw error;
     }
   },
@@ -52,6 +62,7 @@ const liveService = {
     } catch (error) {
       // Already connected elsewhere: the refreshed list shows it.
       if (error instanceof ApiError && error.status === 409) return null;
+      if (error instanceof ApiError && error.status === 404) throw new ConnectionNotReadyError();
       if (error instanceof ApiError && error.status === 403 && error.message) throw new Error(error.message);
       throw new Error('Could not connect. Try again.');
     }
