@@ -2,7 +2,7 @@ import { User } from '../types';
 import { BUSINESS_NUMBER, CONSULTANT_NAME, MOCK_OTP } from '../data/constants';
 import { ApiError, apiRequest, tokenStore } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
-import { createMobileSession, usesNativeAndroidPush } from './mobileSession';
+import { createMobileSession, usesNativeCallPush } from './mobileSession';
 import { notificationService } from './notificationService';
 
 export interface LoginResult { otpRequired: boolean; }
@@ -48,7 +48,7 @@ const liveAuthService = {
       verifiedEmail = email;
       pendingChallenge = null;
     }
-    if (usesNativeAndroidPush) await createMobileSession();
+    if (usesNativeCallPush) await createMobileSession();
   },
 
   async fetchSessionUser(): Promise<User> {

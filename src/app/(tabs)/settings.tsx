@@ -184,7 +184,7 @@ export default function SettingsScreen() {
         <CallForwardingSetting />
         {switchRow('record_calls', 'Record Calls')}
         {switchRow('missed_call_text_back', 'Missed Call Text-Back')}
-        {Platform.OS === 'android' ? <View style={styles.android}>
+        {['android', 'ios'].includes(Platform.OS) ? <View style={styles.android}>
           <AppText variant="cardTitle">Incoming Calls</AppText>
           <AppText variant="supporting">
             {pushReady ? 'Ready' : pushDetail || 'Checking…'}
@@ -205,10 +205,10 @@ export default function SettingsScreen() {
             Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
           </AppText> : null}
           </> : null}
-          <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
+          {Platform.OS === 'android' ? <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
             setCallPushDiagnostics(nativeCallPush.getDiagnostics());
             setShowDiagnostics(true);
-          }} />
+          }} /> : null}
         </View> : null}
         {SHOW_LOCAL_ONLY_SETTINGS ? <>
         <Divider />

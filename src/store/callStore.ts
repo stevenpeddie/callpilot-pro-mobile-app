@@ -48,6 +48,7 @@ interface IncomingCallState {
   phoneNumber: string;
   displayName: string;
   callUuid?: string;
+  voiceCallUid?: string;
 }
 
 export interface EndedCallRef {
@@ -90,6 +91,8 @@ interface CallState {
   isLiveCall: boolean;
   incomingCall: IncomingCallState | null;
   activeMobileCallUuid: string | null;
+  /** Actual call record, distinct from a transfer invitation’s native identity. */
+  activeServerCallUid: string | null;
   /** The call that just ended, for the outcome sheet (cleared once shown). */
   lastEndedCall: EndedCallRef | null;
   clearLastEndedCall: () => void;
@@ -187,7 +190,7 @@ export const useCallStore = create<CallState>((set, get) => {
       set({
         calls: [endedCall, ...calls],
         lastEndedCall: {
-          serverUid: get().activeMobileCallUuid,
+          serverUid: get().activeServerCallUid,
           phoneNumber: activeCall.phoneNumber,
           contactId: activeCall.contactId,
           displayName: activeCall.displayName,
@@ -203,7 +206,7 @@ export const useCallStore = create<CallState>((set, get) => {
       isMuted: false,
       isOnHold: false,
       isSpeakerOn: false,
-      activeMobileCallUuid: null,
+      activeMobileCallUuid: null, activeServerCallUid: null,
     });
     mobileCallService.finished();
     // Soft "end" tone once the call audio has been released.
@@ -287,7 +290,7 @@ export const useCallStore = create<CallState>((set, get) => {
     isLiveCall: false,
     lastEndedCall: null,
     incomingCall: null,
-    activeMobileCallUuid: null,
+    activeMobileCallUuid: null, activeServerCallUid: null,
     pushReady: false,
 
     isMuted: false,
@@ -399,12 +402,12 @@ export const useCallStore = create<CallState>((set, get) => {
       voipInitialised = true;
       voipService.setListener(voipListener);
       get().warmLine();
-      if (Platform.OS === 'android' && !usesWebVoipEngine) {
+      if (['android', 'ios'].includes(Platform.OS) && !usesWebVoipEngine) {
         const startPush = () => mobileCallService.start({
           onInvitation: (call) => {
             if (get().activeCall) return;
             set({ incomingCall: { phoneNumber: call.caller.number,
-              displayName: call.caller.name || formatUk(call.caller.number), callUuid: call.call_uuid } });
+              displayName: call.caller.name || formatUk(call.caller.number), callUuid: call.call_uuid, voiceCallUid: call.voice_call_uid || call.call_uuid } });
           },
           onDismiss: (uid) => {
             if (get().incomingCall?.callUuid === uid) set({ incomingCall: null });
@@ -455,7 +458,7 @@ export const useCallStore = create<CallState>((set, get) => {
         isMuted: false,
         isOnHold: false,
         isSpeakerOn: false,
-        activeMobileCallUuid: null,
+        activeMobileCallUuid: null, activeServerCallUid: null,
         pushReady: false,
       });
     },
@@ -522,10 +525,12 @@ export const useCallStore = create<CallState>((set, get) => {
         isSpeakerOn: false,
         callNotes: [],
         activeMobileCallUuid: incoming.callUuid || null,
+        activeServerCallUid: incoming.voiceCallUid || incoming.callUuid || null,
       });
       try {
         if (incoming.callUuid) {
           const invitation = await mobileCallService.prepareAnswer(incoming.callUuid);
+          set({ activeServerCallUid: invitation.voice_call_uid || invitation.call_uuid });
           await nativeVoipService.answerMobileInvitation(invitation);
         } else await voipService.answer();
       } catch (error) {
@@ -574,7 +579,7 @@ export const useCallStore = create<CallState>((set, get) => {
     addCallNote: (note) => {
       set((s) => ({ callNotes: [...s.callNotes, note] }));
       // Saved to the call record when the server call is known (guide section 13).
-      const uid = get().activeMobileCallUuid;
+      const uid = get().activeServerCallUid;
       if (uid) void callExtrasService.addNote(uid, note).catch(() => undefined);
     },
     clearLastEndedCall: () => set({ lastEndedCall: null }),

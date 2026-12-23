@@ -24,7 +24,7 @@ function compile(file, mocks) {
   return module.exports;
 }
 
-function fixture() {
+function fixture({ platform = 'android', pushReady = true } = {}) {
   const clients = [];
   const requests = [];
   let onConnectRequest = async () => ({ state: 'connecting' });
@@ -63,12 +63,13 @@ function fixture() {
   const lineStatus = compile('src/utils/lineStatus.ts', {});
   const exported = compile('src/services/voipService.ts', {
     'expo-constants': { __esModule: true, default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' } },
-    'react-native': { Platform: { OS: 'android' }, AppState: { addEventListener: () => ({ remove() {} }) },
+    'react-native': { Platform: { OS: platform }, AppState: { addEventListener: () => ({ remove() {} }) },
       PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'audio' }, RESULTS: { GRANTED: 'granted' } } },
     '../../modules/callpilot-keepalive/src': { keepAlive: { start() {}, stop() {}, stopRinging() {}, startRinging: () => true } },
     './api': api, './config': { SERVICE_MODE: 'live' }, './mobileCallProtocol': protocol,
     '../utils/lineStatus': lineStatus,
     '../utils/connection': compile('src/utils/connection.ts', {}),
+    './notificationService': { notificationService: { getRemotePushStatus: () => ({ ready: pushReady }) } },
     './whatsappCallService': { whatsappCallService: {} },
     '@telnyx/react-native-voice-sdk': { TelnyxRTC: Client },
     'react-native-incall-manager': { default: { start() {}, stop() {}, setForceSpeakerphoneOn() {} } },
@@ -117,6 +118,17 @@ test('device-bound SIP invites cannot bypass an explicit push Answer', async () 
     assert.equal(call.ended, 1);
     assert.equal(call.answered, 0);
   } finally { await f.service.disconnect(); }
+});
+
+test('an iPhone rings directly until its call push is registered', async () => {
+  for (const pushReady of [false, true]) {
+    const f = fixture({ platform: 'ios', pushReady });
+    try {
+      await f.service.connect();
+      const call = f.clients[0].invite(expectedHeaders);
+      assert.equal(Boolean(call.ended), pushReady);
+    } finally { await f.service.disconnect(); }
+  }
 });
 
 test('an uncertain connect result waits for the same leg without redialing', async () => {

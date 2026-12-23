@@ -17,7 +17,8 @@
       "infoPlist": {
         "UIBackgroundModes": [
           "audio",
-          "voip"
+          "voip",
+          "remote-notification"
         ],
         "UIViewControllerBasedStatusBarAppearance": false
       },

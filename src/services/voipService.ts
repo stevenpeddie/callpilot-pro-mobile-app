@@ -5,6 +5,7 @@ import { apiRequest, ApiError, tokenStore } from './api';
 import { matchesMobileCall } from './mobileCallProtocol';
 import type { MobileCallInvitation } from './mobileCallService';
 import { SERVICE_MODE } from './config';
+import { notificationService } from './notificationService';
 import { QualityWarning, readQuality, type QualityReading } from '../utils/connection';
 import { reconnectDelayMs, retryAfterSeconds } from '../utils/lineStatus';
 import { whatsappCallService } from './whatsappCallService';
@@ -494,7 +495,10 @@ class NativeVoipService implements VoipEngine {
         // Device-bound Android legs are dialled only after the user answers a
         // particular authenticated server invitation. Never accept an
         // unrelated next SIP invite, even if it arrives during that request.
-        if (Platform.OS === 'android' && tokenStore.isDeviceBound()) {
+        // An iPhone that is not registered for call push is still rung directly by
+        // the server, so it must ring here instead of refusing the call.
+        if (tokenStore.isDeviceBound() && (Platform.OS === 'android'
+          || Platform.OS === 'ios' && notificationService.getRemotePushStatus().ready)) {
           const expected = this.expectedMobile;
           if (!expected || Date.parse(expected.expires_at) <= Date.now() || !matchesMobileCall(msg, expected, call)) {
             try { call.hangup(); } catch {}
@@ -798,6 +802,8 @@ class NativeVoipService implements VoipEngine {
   private startAudioSession(): void {
     // A foreground call lifecycle is needed during real audio, not while idle.
     if (!this.expectedMobile) keepAlive.start('CallPilot', 'Call in progress');
+    // CallKit activates WebRTC audio for a pushed iPhone call.
+    if (Platform.OS === 'ios' && this.expectedMobile) return;
     const icm = this.getInCallManager();
     try {
       icm?.start({ media: 'audio' });
