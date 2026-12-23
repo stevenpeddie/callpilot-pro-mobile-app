@@ -1,6 +1,5 @@
 # Builds the iPhone app in this repository's own GitHub, without an Expo account.
-# 1. "check" compiles the app. It needs no Apple login.
-# 2. "testflight" signs it and sends it to TestFlight, once this repository secret exists:
+# One job tests, builds, signs and sends it to TestFlight. It needs this repository secret:
 #    ASC_KEY_P8 (the full text of the App Store Connect API key "CallPilot GitHub Build", Admin access).
 name: iPhone TestFlight
 on:
@@ -21,42 +20,15 @@ env:
   ID: TU93DHT8J4
   ISSUER: 25b3d6c8-782d-4970-89a2-b4a0c2393143
 jobs:
-  check:
+  testflight:
     runs-on: macos-latest
     timeout-minutes: 90
-    outputs:
-      can_sign: ${{ steps.keys.outputs.ready }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 24, cache: npm }
-      - id: keys
-        env:
-          KEY: ${{ secrets.ASC_KEY_P8 }}
-        run: |
-          if [ -n "$KEY" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "Apple key not added yet: compiling only."; fi
       - run: npm ci --no-audit --no-fund
       - run: npm test
-      - run: npx expo prebuild --platform ios --no-install
-      - run: pod install
-        working-directory: ios
-      - name: Compile
-        run: |
-          set -o pipefail
-          xcodebuild -version
-          xcodebuild -workspace ios/CallPilot.xcworkspace -scheme CallPilot -configuration Release \
-            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO build | tee build.log | grep -E "error:|warning: .*callpilot-keepalive|BUILD" || { tail -60 build.log; exit 1; }
-  testflight:
-    needs: check
-    if: needs.check.outputs.can_sign == 'true'
-    runs-on: macos-latest
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: npm }
-      - run: npm ci --no-audit --no-fund
       - run: npx expo prebuild --platform ios --no-install
       - run: pod install
         working-directory: ios
