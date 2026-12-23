@@ -1,7 +1,7 @@
 # Builds the iPhone app in this repository's own GitHub, without an Expo account.
 # 1. "check" compiles the app. It needs no Apple login.
-# 2. "testflight" signs it and sends it to TestFlight, once these repository secrets exist:
-#    ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 (the full text of the App Store Connect API key, Admin access).
+# 2. "testflight" signs it and sends it to TestFlight, once this repository secret exists:
+#    ASC_KEY_P8 (the full text of the App Store Connect API key "CallPilot GitHub Build", Admin access).
 name: iPhone TestFlight
 on:
   push:
@@ -17,6 +17,9 @@ env:
   EXPO_NO_TELEMETRY: '1'
   APP_VERSION: '1.0.2'
   TEAM_ID: NMY95LH29W
+  # Names of the key, not the key itself.
+  ID: TU93DHT8J4
+  ISSUER: 25b3d6c8-782d-4970-89a2-b4a0c2393143
 jobs:
   check:
     runs-on: macos-latest
@@ -30,10 +33,8 @@ jobs:
       - id: keys
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
-          ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
-          if [ -n "$KEY" ] && [ -n "$ID" ] && [ -n "$ISSUER" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "Apple key not added yet: compiling only."; fi
+          if [ -n "$KEY" ]; then echo "ready=true" >> "$GITHUB_OUTPUT"; else echo "ready=false" >> "$GITHUB_OUTPUT"; echo "Apple key not added yet: compiling only."; fi
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npx expo prebuild --platform ios --no-install
@@ -68,8 +69,6 @@ jobs:
       - name: Sign and send to TestFlight
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
-          ID: ${{ secrets.ASC_KEY_ID }}
-          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
           umask 077
