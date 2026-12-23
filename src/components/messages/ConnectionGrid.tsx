@@ -7,7 +7,7 @@ import {
 import React, { useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { connectionService, type Connection, type ConnectionKey } from '../../services/connectionService';
+import { ConnectionNotReadyError, connectionService, type Connection, type ConnectionKey } from '../../services/connectionService';
 import { feedback } from '../../services/feedback';
 import { ACCENT, colors, fontFamily, radius, spacing } from '../../theme';
 import { AppText } from '../ui/AppText';
@@ -48,8 +48,12 @@ export function ConnectionGrid({ connections }: { connections: Connection[] }) {
       if (url) await WebBrowser.openBrowserAsync(url);
       await queryClient.invalidateQueries({ queryKey: CONNECTIONS_QUERY });
       if (!url) feedback.success();
-    } catch {
-      setError(`${LOOK[key].label} could not connect. Try again.`);
+    } catch (caught) {
+      setError(
+        caught instanceof ConnectionNotReadyError
+          ? `${LOOK[key].label} is not available to connect yet.`
+          : `${LOOK[key].label} could not connect. Try again.`,
+      );
       feedback.error();
     } finally {
       setBusy(null);

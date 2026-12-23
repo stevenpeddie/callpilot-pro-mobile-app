@@ -4,7 +4,7 @@ import { SERVICE_MODE, mockDelay } from './config';
 /**
  * Messages > Other: social media, Google and the rest. The CallPilot server
  * says which connections this business can have and their state
- * (GET M connections/), so nothing shows here that cannot be tapped.
+ * (GET M connections/). Until the server has that address, the standard list shows.
  */
 export type ConnectionKey =
   | 'facebook' | 'instagram' | 'linkedin' | 'x' | 'youtube' | 'tiktok' | 'telegram'
@@ -24,6 +24,11 @@ export const CONNECTION_KEYS: ConnectionKey[] = [
 ];
 const STATES: ConnectionState[] = ['available', 'connected', 'requested'];
 const PATH = '/jigsaw/mobile/connections/';
+/** TikTok's messaging API is not open to UK businesses, so only the server can add it. */
+const STANDARD: Connection[] = CONNECTION_KEYS.filter((key) => key !== 'tiktok').map((key) => ({ key, state: 'available' }));
+
+/** The server cannot connect this one yet. */
+export class ConnectionNotReadyError extends Error {}
 
 export function toConnections(data: unknown): Connection[] {
   const results = (data as { results?: unknown } | null)?.results;
@@ -40,7 +45,8 @@ const liveService = {
     try {
       return toConnections(await apiRequest<unknown>(PATH));
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return [];
+      if (error instanceof ApiError && error.status === 404) return STANDARD;
+      if (error instanceof ApiError && error.status === 403) return [];
       throw error;
     }
   },
@@ -49,6 +55,9 @@ const liveService = {
     const data = await apiRequest<{ status?: string; connect_url?: string }>(`${PATH}${key}/connect/`, {
       method: 'POST',
       body: {},
+    }).catch((error: unknown) => {
+      if (error instanceof ApiError && error.status === 404) throw new ConnectionNotReadyError();
+      throw error;
     });
     if (typeof data?.connect_url === 'string' && data.connect_url.startsWith('https://')) return data.connect_url;
     if (data?.status === 'requested' || data?.status === 'connected') return null;

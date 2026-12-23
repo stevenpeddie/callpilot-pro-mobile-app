@@ -40,8 +40,9 @@ export default function MessagesScreen() {
   // Conversations newer than this arrived while the list was open (they slide in).
   const [openedAt] = useState(() => Date.now());
   const search = '';
-  // Social media, Google and the rest; the tab shows once the server offers some.
-  const { data: connections = [] } = useQuery({ queryKey: CONNECTIONS_QUERY, queryFn: () => connectionService.list() });
+  // Social media, Google and the rest. Hidden only when the server says this business has none.
+  const { data: connections, isError: connectionsFailed, refetch: refetchConnections } = useQuery({ queryKey: CONNECTIONS_QUERY, queryFn: () => connectionService.list() });
+  const showConnect = connections === undefined || connections.length > 0;
   const { status, conversations, conversationContacts, load } = useMessageStore();
   // Contacts only add names/avatars; threads already carry the contact name,
   // so a failed or slow contact book must never hide the conversations.
@@ -90,9 +91,9 @@ export default function MessagesScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
-        <SegmentedTabs tabs={connections.length > 0 ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
+        <SegmentedTabs tabs={showConnect ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
-      {connections.length > 0 && tab !== 'other' ? (
+      {showConnect && tab !== 'other' ? (
         <PressableScale accessibilityRole="button" onPress={() => setTab('other')} hitSlop={8} scaleTo={0.95} style={styles.connect}>
           <Plus size={14} color={colors.onAccent} strokeWidth={2.8} />
           <AppText style={styles.connectText} color={colors.onAccent}>
@@ -101,7 +102,13 @@ export default function MessagesScreen() {
         </PressableScale>
       ) : null}
       {tab === 'other' ? (
-        <ConnectionGrid connections={connections} />
+        connections ? (
+          <ConnectionGrid connections={connections} />
+        ) : connectionsFailed ? (
+          <ErrorState description="Could not load your connections." onRetry={() => void refetchConnections()} />
+        ) : (
+          <LoadingState label="Loading connections…" />
+        )
       ) : isLoading ? (
         <LoadingState label="Loading messages…" />
       ) : hasError ? (

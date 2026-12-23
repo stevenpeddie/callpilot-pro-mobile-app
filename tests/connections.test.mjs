@@ -20,7 +20,16 @@ const plain = (v) => JSON.parse(JSON.stringify(v));
 test('only connections the server offers are shown', async () => {
   const rows = { results: [{ key: 'gmail', status: 'connected' }, { key: 'facebook', status: 'available' }, { key: 'myspace', status: 'available' }, { key: 'x', status: 'soon' }] };
   assert.deepEqual(plain(await load(async () => rows).list()), [{ key: 'facebook', state: 'available' }, { key: 'gmail', state: 'connected' }]);
-  assert.deepEqual(plain(await load(async () => { throw new ApiError(404); }).list()), []);
+  assert.deepEqual(plain(await load(async () => { throw new ApiError(403); }).list()), []);
+  await assert.rejects(load(async () => { throw new ApiError(500); }).list());
+});
+
+test('the standard list shows until the server has the address', async () => {
+  const service = load(async () => { throw new ApiError(404); });
+  const rows = plain(await service.list());
+  assert.equal(rows.length, 12);
+  assert.ok(rows.every((row) => row.state === 'available' && row.key !== 'tiktok'));
+  await assert.rejects(service.connect('gmail'), (error) => error.constructor.name === 'ConnectionNotReadyError');
 });
 
 test('connect opens a secure sign-in page, saves a request, or fails', async () => {
