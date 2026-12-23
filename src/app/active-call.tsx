@@ -34,6 +34,7 @@ import { AppText } from '../components/ui/AppText';
 import { Avatar } from '../components/ui/Avatar';
 import { popIn, PressableScale, PulsingDot, rise } from '../components/ui/motion';
 import { useContact } from '../hooks/useContacts';
+import { useMayBeRecording } from '../hooks/usePhoneSettings';
 import { isExpoGo } from '../services/voipService';
 import { useCallStore } from '../store/callStore';
 import { ACCENT, colors, fontFamily, layout, radius, spacing } from '../theme';
@@ -41,6 +42,7 @@ import { formatUk } from '../utils/formatPhone';
 import { formatDuration } from '../utils/formatTime';
 
 export default function ActiveCallScreen() {
+  const mayBeRecording = useMayBeRecording();
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
@@ -118,7 +120,7 @@ export default function ActiveCallScreen() {
           <AppText style={styles.statusText} color={colors.textPrimary}>
             {statusLine}
           </AppText>
-          {activeCall.isRecording ? (
+          {activeCall.isRecording && mayBeRecording ? (
             <>
               <PulsingDot color={ACCENT.red} size={8} style={styles.recordingDot} />
               <AppText style={styles.statusText} color={colors.textPrimary}>

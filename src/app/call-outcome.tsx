@@ -146,6 +146,7 @@ export default function CallOutcomeScreen() {
                     key={c.value}
                     accessibilityRole="radio"
                     accessibilityState={{ selected }}
+                    onPressIn={feedback.press}
                     onPress={() => setCallback(c.value)}
                     style={[styles.chip, selected && styles.chipSelected]}
                   >

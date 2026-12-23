@@ -3,6 +3,7 @@ import { Settings2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
 import { AlertRow } from '../../components/alerts/AlertRow';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
@@ -93,7 +94,7 @@ export default function AlertsScreen() {
                   {row.label}
                 </AppText>
                 {row.first && hasUnread ? (
-                  <Pressable accessibilityRole="button" onPress={markAllRead} hitSlop={10}>
+                  <Pressable accessibilityRole="button" onPressIn={feedback.press} onPress={markAllRead} hitSlop={10}>
                     <AppText style={styles.markAll}>Mark all read</AppText>
                   </Pressable>
                 ) : null}

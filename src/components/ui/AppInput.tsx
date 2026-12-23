@@ -77,6 +77,7 @@ export function AppInput({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={hidden ? 'Show password' : 'Hide password'}
+            onPressIn={feedback.press}
             onPress={() => setHidden((v) => !v)}
             hitSlop={8}
             style={styles.eye}

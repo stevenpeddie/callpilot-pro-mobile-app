@@ -27,9 +27,8 @@ const TABS = [
   { key: 'whatsapp' as const, label: CHANNEL_LABEL.whatsapp },
   { key: 'sms' as const, label: CHANNEL_LABEL.sms },
   { key: 'email' as const, label: CHANNEL_LABEL.email },
+  { key: 'other' as const, label: 'Other' },
 ];
-
-const OTHER_TAB = { key: 'other' as const, label: 'Other' };
 
 /** The selected filter takes its channel colour; "All" is AI Blue. */
 const TAB_COLOURS: Record<MessagesTab, string> = { all: ACCENT.aiBlue, other: ACCENT.aiBlue, ...CHANNEL_COLOUR };
@@ -40,8 +39,9 @@ export default function MessagesScreen() {
   // Conversations newer than this arrived while the list was open (they slide in).
   const [openedAt] = useState(() => Date.now());
   const search = '';
-  // Social media, Google and the rest; the tab shows once the server offers some.
-  const { data: connections = [] } = useQuery({ queryKey: CONNECTIONS_QUERY, queryFn: () => connectionService.list() });
+  // Social media, Google and the rest; the page is always reachable, and
+  // says so when the server offers none or cannot be read.
+  const connections = useQuery({ queryKey: CONNECTIONS_QUERY, queryFn: () => connectionService.list() });
   const { status, conversations, conversationContacts, load } = useMessageStore();
   // Contacts only add names/avatars; threads already carry the contact name,
   // so a failed or slow contact book must never hide the conversations.
@@ -90,9 +90,9 @@ export default function MessagesScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
-        <SegmentedTabs tabs={connections.length > 0 ? [...TABS, OTHER_TAB] : TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
+        <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_COLOURS} />
       </View>
-      {connections.length > 0 && tab !== 'other' ? (
+      {tab !== 'other' ? (
         <PressableScale accessibilityRole="button" onPress={() => setTab('other')} hitSlop={8} scaleTo={0.95} style={styles.connect}>
           <Plus size={14} color={colors.onAccent} strokeWidth={2.8} />
           <AppText style={styles.connectText} color={colors.onAccent}>
@@ -101,7 +101,20 @@ export default function MessagesScreen() {
         </PressableScale>
       ) : null}
       {tab === 'other' ? (
-        <ConnectionGrid connections={connections} />
+        connections.data?.length ? (
+          <ConnectionGrid connections={connections.data} />
+        ) : connections.isFetching ? (
+          <LoadingState label="Loading connections…" />
+        ) : connections.isError ? (
+          <ErrorState description="Could not load your connections." onRetry={() => void connections.refetch()} />
+        ) : (
+          <EmptyState
+            title="No connections available"
+            description="No connections are set up for your account yet."
+            actionLabel="Try again"
+            onAction={() => void connections.refetch()}
+          />
+        )
       ) : isLoading ? (
         <LoadingState label="Loading messages…" />
       ) : hasError ? (

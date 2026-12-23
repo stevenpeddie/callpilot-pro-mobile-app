@@ -4,8 +4,8 @@ import {
   AtSign, BriefcaseBusiness, CalendarDays, Camera, Check, Clock, Hash, Mail, MessagesSquare, Music, Play, Send, Star,
   ThumbsUp, Users,
 } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { connectionService, type Connection, type ConnectionKey } from '../../services/connectionService';
 import { feedback } from '../../services/feedback';
@@ -39,6 +39,14 @@ export function ConnectionGrid({ connections }: { connections: Connection[] }) {
   const [busy, setBusy] = useState<ConnectionKey | null>(null);
   const [error, setError] = useState('');
 
+  // Signing in happens on the provider's page: read the real state on return.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void queryClient.invalidateQueries({ queryKey: CONNECTIONS_QUERY });
+    });
+    return () => subscription.remove();
+  }, [queryClient]);
+
   const connect = async (key: ConnectionKey) => {
     if (busy) return;
     setBusy(key);
@@ -48,8 +56,8 @@ export function ConnectionGrid({ connections }: { connections: Connection[] }) {
       if (url) await WebBrowser.openBrowserAsync(url);
       await queryClient.invalidateQueries({ queryKey: CONNECTIONS_QUERY });
       if (!url) feedback.success();
-    } catch {
-      setError(`${LOOK[key].label} could not connect. Try again.`);
+    } catch (failure) {
+      setError(`${LOOK[key].label}: ${failure instanceof Error ? failure.message : 'Could not connect. Try again.'}`);
       feedback.error();
     } finally {
       setBusy(null);

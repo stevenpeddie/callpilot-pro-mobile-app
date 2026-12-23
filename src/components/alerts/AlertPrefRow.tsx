@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
+import { feedback } from '../../services/feedback';
 import { ACCENT, colors, fontFamily, layout } from '../../theme';
 import { AlertPref, AlertType } from '../../types';
 import { ALERT_STYLE } from '../../utils/alertMeta';
@@ -41,6 +42,7 @@ export function AlertPrefRow({ type, pref, locked, onChange }: AlertPrefRowProps
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${style.settingsTitle}: ${scope}. Change to ${SCOPE_LABEL[nextScope]}`}
+            onPressIn={feedback.press}
             onPress={() => onChange({ scope: nextScope })}
             hitSlop={8}
             style={({ pressed }) => pressed && styles.pressed}
@@ -56,7 +58,10 @@ export function AlertPrefRow({ type, pref, locked, onChange }: AlertPrefRowProps
           accessibilityLabel={`${style.settingsTitle} in app`}
           value={locked || pref.inApp}
           disabled={locked}
-          onValueChange={(inApp) => onChange({ inApp })}
+          onValueChange={(inApp) => {
+            feedback.press();
+            onChange({ inApp });
+          }}
           trackColor={{ false: colors.disabled, true: colors.aiBlue }}
           thumbColor="#FFFFFF"
         />
@@ -66,7 +71,10 @@ export function AlertPrefRow({ type, pref, locked, onChange }: AlertPrefRowProps
           accessibilityLabel={`${style.settingsTitle} on phone`}
           value={locked || pref.push}
           disabled={locked}
-          onValueChange={(push) => onChange({ push })}
+          onValueChange={(push) => {
+            feedback.press();
+            onChange({ push });
+          }}
           trackColor={{ false: colors.disabled, true: colors.aiBlue }}
           thumbColor="#FFFFFF"
         />

@@ -162,13 +162,15 @@ function stateHooks() {
 
 test('the prominent transfer action opens the sheet from the fixed connected-call controls', () => {
   const hooks = stateHooks(); hooks.hooks.useEffect = () => {};
-  const state = { activeCall: { phoneNumber: '+447700900123', displayName: 'Caller', displaySubtitle: 'Business call', startedAt: 1 }, isLiveCall: true, callPhase: 'active' };
+  const state = { activeCall: { phoneNumber: '+447700900123', displayName: 'Caller', displaySubtitle: 'Business call', startedAt: 1, isRecording: true }, isLiveCall: true, callPhase: 'active' };
+  let mayBeRecording = true;
   const store = selector => selector ? selector(state) : state; store.getState = () => state;
   const screen = load('src/app/active-call.tsx', {
     react: hooks.hooks, 'react-native': native, 'expo-router': { useRouter: () => ({}) }, 'lucide-react-native': components,
     'react-native-reanimated': { default: { View: 'Animated.View' }, FadeIn: { duration() {} } },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
     '../store/callStore': { useCallStore: store }, '../hooks/useContacts': { useContact() {} },
+    '../hooks/usePhoneSettings': { useMayBeRecording: () => mayBeRecording },
     '../services/voipService': { isExpoGo: false }, '../theme': theme,
     '../utils/formatPhone': { formatUk: value => value }, '../utils/formatTime': { formatDuration: () => '00:01' },
     ...Object.fromEntries(['CallControlButton', 'CallInsights', 'ConnectedRing', 'PoorConnectionBanner', 'DialPad', 'TransferSheet'].map(name => [`../components/calls/${name}`, { [name]: name }])),
@@ -181,6 +183,9 @@ test('the prominent transfer action opens the sheet from the fixed connected-cal
   assert.equal(action.parents.some(parent => parent.type === 'ScrollView'), false, 'Transfer stays outside scrolling caller details');
   action.tree.props.onPress(); tree = render();
   assert.equal(find(tree, node => node.type === 'TransferSheet').tree.props.visible, true);
+  assert.ok(find(tree, node => node.type === 'AppText' && node.props.children === 'Recording'), 'Recording shows while the call may be recorded');
+  mayBeRecording = false; tree = render();
+  assert.equal(Boolean(find(tree, node => node.type === 'AppText' && node.props.children === 'Recording')), false, 'No Recording badge with Record Calls off');
   state.callPhase = 'ringing'; tree = render();
   assert.equal(find(tree, node => node.props?.label === 'Transfer').tree.props.disabled, true);
 });
@@ -190,9 +195,9 @@ function sheetHarness() {
   const transfer = { session: null, busy: false, needsRecovery: false, error: '', start: (...args) => calls.push(args), reset() {}, control() {}, recover() {} };
   const Sheet = load('src/components/calls/TransferSheet.tsx', {
     react: hooks.hooks, 'react-native': native,
-    '@tanstack/react-query': { useQuery: () => ({ isPending: false, isError: false, data: [{ uid: 'colleague', name: 'Alex', extension: '102' }] }) },
+    '@tanstack/react-query': { useQuery: () => ({ isPending: false, isError: false, data: [{ uid: 'colleague', name: 'Alex', extension: '102', user_id: 8 }, { uid: 'me', name: 'Myself', extension: '101', user_id: 7 }] }) },
     'react-native-safe-area-context': { useSafeAreaInsets: () => ({ bottom: 0 }) },
-    '../../hooks/useCallTransfer': { useCallTransfer: () => transfer }, '../../services/callService': { callService: {} },
+    '../../hooks/useCallTransfer': { useCallTransfer: () => transfer }, '../../hooks/useMyUserId': { useMyUserId: () => 7 }, '../../services/callService': { callService: {} },
     '../../theme': theme, '../../utils/formatPhone': { formatUk: value => value, transferNumber: value => value.replace(/[ ()-]/g, '') },
     '../ui/AppButton': { AppButton: 'AppButton' }, '../ui/AppText': { AppText: 'AppText' }, '../ui/Avatar': { Avatar: 'Avatar' }, '../ui/motion': { PressableScale: 'PressableScale' },
   }).TransferSheet;

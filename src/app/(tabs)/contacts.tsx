@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRouter } from 'expo-router';
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SectionList, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { ContactEditor } from '../../components/contacts/ContactEditor';
@@ -16,17 +16,21 @@ import { LoadingState } from '../../components/ui/LoadingState';
 import { listEnter } from '../../components/ui/motion';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts, useDebouncedValue } from '../../hooks/useContacts';
+import { useMyUserId } from '../../hooks/useMyUserId';
 import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { feedback } from '../../services/feedback';
 import type { Colleague } from '../../services/callService';
 import { staffService, staffToForm } from '../../services/staffService';
-import { contactService } from '../../services/contactService';
+import { contactService, type ContactSyncJob } from '../../services/contactService';
 import { colors, fontFamily, layout } from '../../theme';
 import { Contact } from '../../types';
 import { buildSections } from '../../utils/contactDisplay';
 
+/** Waiting for the provider's next daily allowance: not stuck, and not worth polling. */
+const isSyncWaiting = (job?: ContactSyncJob) => Boolean(job?.resume_after && Date.parse(job.resume_after) > Date.now());
 /** queued / running sync jobs are in progress (guide section 12). */
-const isSyncActive = (status?: string) => status === 'queued' || status === 'running';
+const isSyncActive = (job?: ContactSyncJob) =>
+  (job?.status === 'queued' || job?.status === 'running') && !isSyncWaiting(job);
 
 export default function ContactsScreen() {
   const router = useRouter();
@@ -51,22 +55,22 @@ export default function ContactsScreen() {
   const { data: syncJob, refetch: refetchSync } = useQuery({
     queryKey: ['contact-sync'],
     queryFn: () => contactService.getSyncStatus(),
-    refetchInterval: (q) => (isSyncActive(q.state.data?.status) ? 3000 : false),
+    refetchInterval: (q) => (isSyncActive(q.state.data) ? 3000 : false),
   });
 
   // When a sync finishes, reload the directory once.
-  const lastJobStatus = useRef(syncJob?.status);
+  const lastJob = useRef(syncJob);
   useEffect(() => {
-    const before = lastJobStatus.current;
-    lastJobStatus.current = syncJob?.status;
+    const before = lastJob.current;
+    lastJob.current = syncJob;
     if (isSyncActive(before) && syncJob?.status === 'completed') {
       feedback.refreshed();
       void queryClient.invalidateQueries({ queryKey: ['contacts'] });
     }
-  }, [syncJob?.status, queryClient]);
+  }, [syncJob, queryClient]);
 
   const startSync = () => {
-    if (!mayStartSync || syncing || isSyncActive(syncJob?.status)) return;
+    if (!mayStartSync || syncing || isSyncActive(syncJob)) return;
     setSyncing(true);
     void contactService
       .syncContacts()
@@ -77,12 +81,19 @@ export default function ContactsScreen() {
 
   // The phone system's staff list; without one, Staff shows the CRM / ATS records.
   const [editingStaff, setEditingStaff] = useState<Colleague | null>(null);
-  const { data: staff = [] } = useQuery({
+  const myUserId = useMyUserId();
+  const { data: staff = [], refetch: refetchStaff } = useQuery({
     queryKey: ['call-colleagues'],
     queryFn: () => staffService.list(),
     enabled: tab === 'staff',
     retry: 1,
   });
+  // Available / Busy changes with every call: read it again on each visit.
+  useFocusEffect(
+    useCallback(() => {
+      if (tab === 'staff') void refetchStaff();
+    }, [tab, refetchStaff]),
+  );
 
   const sections = useMemo(() => buildSections(contacts ?? []), [contacts]);
   const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
@@ -115,7 +126,7 @@ export default function ContactsScreen() {
     />
   );
 
-  const syncRunning = syncing || isSyncActive(syncJob?.status);
+  const syncRunning = syncing || isSyncActive(syncJob);
   const countText = `${visibleCount.toLocaleString('en-GB')} of ${(count ?? visibleCount).toLocaleString('en-GB')} ${search.trim() ? 'results' : 'contacts'}`;
 
   return (
@@ -125,6 +136,7 @@ export default function ContactsScreen() {
         <StaffList
           staff={staff}
           search={search}
+          myUserId={myUserId}
           onEdit={setEditingStaff}
           onCall={(name, number) => startCall(number, { id: '', name, phone: number, category: 'staff', isFavourite: false })}
         />
@@ -154,7 +166,7 @@ export default function ContactsScreen() {
                 {syncRunning ? `${countText} · syncing with your CRM / ATS` : countText}
               </AppText>
               {mayStartSync && !syncRunning ? (
-                <Pressable accessibilityRole="button" onPress={startSync} hitSlop={8}>
+                <Pressable accessibilityRole="button" onPressIn={feedback.press} onPress={startSync} hitSlop={8}>
                   <AppText style={styles.syncAction} color={colors.aiBlue}>
                     Sync now
                   </AppText>
@@ -190,6 +202,7 @@ export default function ContactsScreen() {
         <ContactEditor
           visible
           staff
+          syncNote={editingStaff.ats_sync_supported === false ? 'Saved in CallPilot.' : undefined}
           mode="edit"
           initial={staffToForm(editingStaff)}
           onClose={() => setEditingStaff(null)}

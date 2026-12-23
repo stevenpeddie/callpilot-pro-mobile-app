@@ -40,6 +40,9 @@ export interface Colleague {
   mobile?: string;
   email?: string;
   ats_sync_status?: string;
+  /** False: staff edits stay in CallPilot, the CRM / ATS cannot take them. */
+  ats_sync_supported?: boolean;
+  user_id?: number;
 }
 
 export type TransferTarget = { extension_uid: string } | { number: string };

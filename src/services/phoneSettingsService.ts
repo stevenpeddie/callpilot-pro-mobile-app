@@ -2,9 +2,10 @@ import { ApiError, apiRequest } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
 
 /**
- * Business-line switches held by the CallPilot server
- * (GET / PATCH M settings/). The app shows only the switches the server
- * returns, so a switch can never appear before it really does something.
+ * The signed-in user's own call switches in the selected business
+ * (GET / PATCH M preferences/, shared with appearance, sounds and haptics).
+ * The app shows only the switches the server returns, so a switch can never
+ * appear before it really does something.
  */
 export type PhoneSettingKey =
   | 'record_calls'
@@ -22,7 +23,7 @@ const KEYS: PhoneSettingKey[] = [
   'speech_triggers',
   'sms_fallback',
 ];
-const PATH = '/jigsaw/mobile/settings/';
+const PATH = '/jigsaw/mobile/preferences/';
 
 /** Keeps known switches with a real on / off value; everything else is ignored. */
 export function toPhoneSettings(data: unknown): PhoneSettings {
@@ -30,6 +31,15 @@ export function toPhoneSettings(data: unknown): PhoneSettings {
   const settings: PhoneSettings = {};
   for (const key of KEYS) if (typeof source[key] === 'boolean') settings[key] = source[key];
   return settings;
+}
+
+export interface SavedPhoneSettings {
+  settings: PhoneSettings;
+  /**
+   * Record Calls is saved as off, but the server could not confirm that a call
+   * already being recorded has stopped. Holds the server's explanation.
+   */
+  stopUnconfirmed?: string;
 }
 
 const liveService = {
@@ -43,10 +53,23 @@ const liveService = {
     }
   },
   /** Resolves with the server's copy; rejects unless the server confirms the change. */
-  async save(key: PhoneSettingKey, on: boolean): Promise<PhoneSettings> {
-    const saved = toPhoneSettings(await apiRequest<unknown>(PATH, { method: 'PATCH', body: { [key]: on } }));
-    if (saved[key] !== on) throw new Error('Not saved. Try again.');
-    return saved;
+  async save(key: PhoneSettingKey, on: boolean): Promise<SavedPhoneSettings> {
+    let data: unknown;
+    let stopUnconfirmed: string | undefined;
+    try {
+      data = await apiRequest<unknown>(PATH, { method: 'PATCH', body: { [key]: on } });
+    } catch (error) {
+      if (!(error instanceof ApiError)) throw new Error('Not saved. Check your connection.');
+      if (error.status === 409 && error.code === 'recording_stop_unconfirmed') {
+        data = (error.body as { preferences?: unknown }).preferences;
+        stopUnconfirmed = error.message;
+      } else if (error.status === 400 || error.status === 403) {
+        throw new Error(error.message || 'Not saved. Try again.');
+      } else throw new Error('Not saved. Try again.');
+    }
+    const settings = toPhoneSettings(data);
+    if (settings[key] !== on) throw new Error('Not saved. Try again.');
+    return stopUnconfirmed ? { settings, stopUnconfirmed } : { settings };
   },
 };
 
@@ -59,7 +82,7 @@ const mockService: typeof liveService = {
   async save(key, on) {
     await mockDelay(150);
     mockState = { ...mockState, [key]: on };
-    return mockState;
+    return { settings: mockState };
   },
 };
 

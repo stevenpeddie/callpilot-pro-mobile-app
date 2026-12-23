@@ -2,7 +2,7 @@
 
 A business communication app for recruitment consultants — business-line calls, WhatsApp and SMS conversations, ATS contacts, voicemail with transcripts, AI alerts and calling preferences, in one mobile frontend.
 
-Built with **Expo (React Native) + TypeScript + Expo Router**, faithful to the 11-page *AI Jigsaw – CallPilot* design PDF, and connected to the **live CallPilot API** (`https://devapi.callpilot.pro/api/v1` by default — override with `EXPO_PUBLIC_API_URL`). Sign in with a real CallPilot account; contacts, calls, messages, voicemails and alerts come from the backend. Set `EXPO_PUBLIC_SERVICE_MODE=mock` to run fully offline on the original mock data.
+Built with **Expo (React Native) + TypeScript + Expo Router**, faithful to the 11-page *AI Jigsaw – CallPilot* design PDF, and connected to the **live CallPilot API** (`https://api.callpilot.pro/api/v1` by default — override with `EXPO_PUBLIC_API_URL`). Sign in with a real CallPilot account; contacts, calls, messages, voicemails and alerts come from the backend. Set `EXPO_PUBLIC_SERVICE_MODE=mock` to run fully offline on the original mock data.
 
 ## Getting started
 

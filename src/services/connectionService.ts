@@ -46,10 +46,15 @@ const liveService = {
   },
   /** The provider's own sign-in page to open, or null when CallPilot saved a request instead. */
   async connect(key: ConnectionKey): Promise<string | null> {
-    const data = await apiRequest<{ status?: string; connect_url?: string }>(`${PATH}${key}/connect/`, {
-      method: 'POST',
-      body: {},
-    });
+    let data: { status?: string; connect_url?: string } | null;
+    try {
+      data = await apiRequest<{ status?: string; connect_url?: string }>(`${PATH}${key}/connect/`, { method: 'POST', body: {} });
+    } catch (error) {
+      // Already connected elsewhere: the refreshed list shows it.
+      if (error instanceof ApiError && error.status === 409) return null;
+      if (error instanceof ApiError && error.status === 403 && error.message) throw new Error(error.message);
+      throw new Error('Could not connect. Try again.');
+    }
     if (typeof data?.connect_url === 'string' && data.connect_url.startsWith('https://')) return data.connect_url;
     if (data?.status === 'requested' || data?.status === 'connected') return null;
     throw new Error('Could not connect. Try again.');

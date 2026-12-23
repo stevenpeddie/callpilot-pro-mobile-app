@@ -38,6 +38,7 @@ const liveService = {
     } catch (error) {
       if (error instanceof ApiError && error.status === 403) throw new Error('Not saved. Only an admin can edit staff.');
       if (error instanceof ApiError && [404, 405].includes(error.status)) throw new Error('Not saved. Editing staff is not switched on yet.');
+      if (error instanceof ApiError && error.status === 400 && error.message) throw new Error(error.message);
       throw new Error('Not saved. Try again.');
     }
     const missing = unsavedFields(changes, saved?.name ? staffToForm(saved) : {});

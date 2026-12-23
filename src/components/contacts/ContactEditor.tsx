@@ -25,11 +25,15 @@ interface ContactEditorProps {
   initialKind?: NewContactKind;
   /** Our own team: no company, social media or address. */
   staff?: boolean;
+  /** Where a save goes, when it is not the daily CRM / ATS update. */
+  syncNote?: string;
   onClose: () => void;
   /** Rejects with a readable message when CallPilot did not save it. */
   onSave: (form: ContactForm, kind: NewContactKind) => Promise<void>;
   /** Edit only. */
   onDelete?: () => void;
+  /** Popups shown on top of the editor. */
+  children?: React.ReactNode;
 }
 
 const KINDS: { key: NewContactKind; label: string }[] = [
@@ -39,9 +43,14 @@ const KINDS: { key: NewContactKind; label: string }[] = [
 const KIND_FILL = { candidate: ACCENT.aiBlue, client: ACCENT.aiBlue };
 
 const INPUT: Partial<Record<ContactField, TextInputProps>> = {
+  firstName: { maxLength: 50 },
+  lastName: { maxLength: 50 },
+  company: { maxLength: 255 },
+  jobTitle: { maxLength: 255 },
+  street: { maxLength: 1000 },
   mobile: { keyboardType: 'phone-pad' },
   workPhone: { keyboardType: 'phone-pad' },
-  email: { keyboardType: 'email-address', autoCapitalize: 'none', autoCorrect: false },
+  email: { maxLength: 100, keyboardType: 'email-address', autoCapitalize: 'none', autoCorrect: false },
   social: { keyboardType: 'url', autoCapitalize: 'none', autoCorrect: false, placeholder: 'linkedin.com/in/name' },
   postcode: { autoCapitalize: 'characters', autoCorrect: false },
 };
@@ -52,15 +61,16 @@ const NAME: ContactField[] = ['firstName', 'lastName', 'company', 'jobTitle'];
 const ADDRESS: ContactField[] = ['street', 'city', 'postcode', 'country'];
 
 /** Full-screen contact page, laid out like the phone's own Contacts app. */
-export function ContactEditor({ visible, onClose, ...rest }: ContactEditorProps) {
+export function ContactEditor({ visible, onClose, children, ...rest }: ContactEditorProps) {
   return (
     <Modal visible={visible} animationType="slide" presentationStyle="fullScreen" onRequestClose={onClose}>
       {visible ? <Editor onClose={onClose} {...rest} /> : null}
+      {children}
     </Modal>
   );
 }
 
-function Editor({ mode, initial, initialKind = 'candidate', staff = false, onClose, onSave, onDelete }: Omit<ContactEditorProps, 'visible'>) {
+function Editor({ mode, initial, initialKind = 'candidate', staff = false, syncNote = 'Changes go to the CRM / ATS once a day.', onClose, onSave, onDelete }: Omit<ContactEditorProps, 'visible' | 'children'>) {
   const insets = useSafeAreaInsets();
   const [form, setForm] = useState(initial);
   const [kind, setKind] = useState<NewContactKind>(initialKind);
@@ -227,6 +237,7 @@ function Editor({ mode, initial, initialKind = 'candidate', staff = false, onClo
             onChangeText={(value) => set('note', value)}
             editable={!saving}
             multiline
+            maxLength={10000}
             placeholder="Saved to the record"
             placeholderTextColor={colors.textMuted}
             selectionColor={ACCENT.aiBlue}
@@ -237,7 +248,7 @@ function Editor({ mode, initial, initialKind = 'candidate', staff = false, onClo
 
         <View style={styles.sync}>
           <View style={styles.syncDot} />
-          <AppText variant="supporting">Changes go to the CRM / ATS once a day.</AppText>
+          <AppText variant="supporting">{syncNote}</AppText>
         </View>
 
         {onDelete ? (

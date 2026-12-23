@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { feedback } from '../../services/feedback';
 import { nativeCallPush } from '../../../modules/callpilot-keepalive/src';
 import { colors, fontFamily, spacing } from '../../theme';
 import { AppText } from '../ui/AppText';
@@ -38,6 +39,7 @@ export function LockScreenCallsPrompt() {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel="Allow full-screen notifications"
+        onPressIn={feedback.press}
         onPress={() => nativeCallPush.openFullScreenIntentSettings()}
         hitSlop={8}
       >

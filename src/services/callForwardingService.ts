@@ -52,7 +52,7 @@ const liveService = {
   },
 };
 
-let mockState: ApiForwarding = { enabled: false, number: '' };
+let mockState: ApiForwarding = { enabled: true, number: '+447700900456', ring_window_seconds: 45 };
 const mockService: typeof liveService = {
   async get() {
     await mockDelay();

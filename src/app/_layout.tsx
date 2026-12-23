@@ -12,7 +12,7 @@ import * as Notifications from 'expo-notifications';
 import { Href, router, Stack, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { isDarkAppearance } from '../theme';
+import { colors, isDarkAppearance } from '../theme';
 import { startConnectionWatcher } from '../hooks/useConnectionStatus';
 import React, { useEffect, useRef } from 'react';
 import { AppState, Platform, StyleSheet, View } from 'react-native';
@@ -151,6 +151,8 @@ export default function RootLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
+          // Behind every screen, so a fade never flashes the system's light grey.
+          contentStyle: { backgroundColor: colors.background },
           // iOS: native push with swipe-back. Android: the same smooth
           // parallax slide instead of the default Material transition.
           animation: Platform.OS === 'android' ? 'ios_from_right' : 'default',

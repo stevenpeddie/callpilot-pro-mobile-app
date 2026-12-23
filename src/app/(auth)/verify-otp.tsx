@@ -14,6 +14,7 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { feedback } from '../../services/feedback';
 import { rise, popIn } from '../../components/ui/motion';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppButton } from '../../components/ui/AppButton';
@@ -97,6 +98,7 @@ export default function VerifyOtpScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Back to sign in"
+          onPressIn={feedback.press}
           onPress={() => router.back()}
           hitSlop={10}
           style={styles.back}

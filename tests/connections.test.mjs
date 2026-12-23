@@ -5,7 +5,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
 
-class ApiError extends Error { constructor(status) { super(''); this.status = status; } }
+class ApiError extends Error { constructor(status, message = '') { super(message); this.status = status; } }
 const load = (apiRequest) => {
   const file = path.resolve(import.meta.dirname, '../src/services/connectionService.ts');
   const js = ts.transpileModule(fs.readFileSync(file, 'utf8'), {
@@ -28,4 +28,10 @@ test('connect opens a secure sign-in page, saves a request, or fails', async () 
   assert.equal(await load(async () => ({ status: 'requested' })).connect('slack'), null);
   await assert.rejects(load(async () => ({ connect_url: 'http://bad.test' })).connect('gmail'), /Could not connect/);
   await assert.rejects(load(async () => ({})).connect('gmail'), /Could not connect/);
+});
+
+test('staff see why they cannot connect; already connected just refreshes', async () => {
+  await assert.rejects(load(async () => { throw new ApiError(403, 'Ask an administrator.'); }).connect('teams'), /Ask an administrator/);
+  assert.equal(await load(async () => { throw new ApiError(409, 'Already connected.'); }).connect('teams'), null);
+  await assert.rejects(load(async () => { throw new ApiError(500, 'trace'); }).connect('teams'), /Could not connect/);
 });

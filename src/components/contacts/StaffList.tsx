@@ -11,12 +11,14 @@ import { PressableScale } from '../ui/motion';
 interface StaffListProps {
   staff: Colleague[];
   search: string;
+  /** You are listed, without a call button. */
+  myUserId: number | null;
   onEdit: (person: Colleague) => void;
   onCall: (name: string, number: string) => void;
 }
 
 /** Contacts > Staff: everyone on the phone system, the same people Transfer lists. */
-export function StaffList({ staff, search, onEdit, onCall }: StaffListProps) {
+export function StaffList({ staff, search, myUserId, onEdit, onCall }: StaffListProps) {
   const query = search.trim().toLowerCase();
   const rows = staff.filter((person) => `${person.name} ${person.extension ?? ''}`.toLowerCase().includes(query));
   return (
@@ -24,6 +26,7 @@ export function StaffList({ staff, search, onEdit, onCall }: StaffListProps) {
       {rows.length === 0 ? <EmptyState title="No staff found" /> : null}
       {rows.map((person) => {
         const { uid, name, extension, available, number } = person;
+        const isMe = myUserId !== null && person.user_id === myUserId;
         return (
         <View key={uid} style={styles.row}>
           <PressableScale
@@ -54,7 +57,7 @@ export function StaffList({ staff, search, onEdit, onCall }: StaffListProps) {
             </View>
           </View>
           </PressableScale>
-          {number ? (
+          {number && !isMe ? (
             <PressableScale
               accessibilityRole="button"
               accessibilityLabel={`Call ${name}`}

@@ -18,7 +18,8 @@
         "UIBackgroundModes": [
           "audio",
           "voip"
-        ]
+        ],
+        "UIViewControllerBasedStatusBarAppearance": false
       },
       "entitlements": {
         "aps-environment": "production"

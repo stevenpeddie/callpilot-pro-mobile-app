@@ -1,5 +1,6 @@
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { feedback } from '../../services/feedback';
 import { colors, spacing } from '../../theme';
 import { AppText } from './AppText';
 
@@ -24,6 +25,7 @@ export function SectionHeader({ title, actionLabel, onAction }: SectionHeaderPro
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={actionLabel}
+          onPressIn={feedback.press}
           onPress={onAction}
           hitSlop={8}
           style={({ pressed }) => pressed && styles.pressed}

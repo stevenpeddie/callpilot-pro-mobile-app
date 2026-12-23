@@ -1,6 +1,6 @@
 /**
  * Service mode switch.
- * - 'live': talks to the CallPilot API (EXPO_PUBLIC_API_URL or the dev API).
+ * - 'live': talks to the CallPilot API (EXPO_PUBLIC_API_URL or the live API).
  * - 'mock': fully local mock data, no network — useful for offline UI work.
  */
 export const SERVICE_MODE: 'mock' | 'live' =

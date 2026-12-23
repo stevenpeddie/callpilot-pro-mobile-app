@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { feedback } from '../../services/feedback';
 import { colors, fontFamily, spacing } from '../../theme';
 
 interface SearchBarProps {
@@ -29,6 +30,7 @@ export function SearchBar({ value, onChangeText, placeholder, onClear }: SearchB
           accessibilityRole="button"
           accessibilityLabel="Clear search"
           hitSlop={8}
+          onPressIn={feedback.press}
           onPress={() => (onClear ? onClear() : onChangeText(''))}
         >
           <X size={18} color={colors.textMuted} />

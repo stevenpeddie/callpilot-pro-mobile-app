@@ -14,7 +14,8 @@ const transpile = (file, req) => {
   return module.exports;
 };
 const phone = transpile('src/utils/formatPhone.ts', () => ({}));
-const edit = transpile('src/utils/contactEdit.ts', () => phone);
+const country = transpile('src/utils/country.ts', () => ({}));
+const edit = transpile('src/utils/contactEdit.ts', (name) => (name === './country' ? country : phone));
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 const original = {
@@ -71,7 +72,7 @@ function service(reply) {
 test('an edit is one request, and fails when the server did not keep a field', async () => {
   const good = service((_m, body) => ({ uid: '1', name: 'Alex Barker', email: body.email, mobile: '+447700900456' }));
   await good.api.updateContact('1', { ...original, email: 'a@b.test', mobile: '07700 900456' }, original);
-  assert.deepEqual(good.calls, [['PATCH', 'contacts/1/', { mobile: '07700 900456', email: 'a@b.test', ats_sync: 'daily' }]]);
+  assert.deepEqual(good.calls, [['PATCH', 'contacts/1/', { mobile: '+447700900456', email: 'a@b.test', ats_sync: 'daily' }]]);
 
   const ignores = service(() => ({ uid: '1', name: 'Alex Barker' }));
   await assert.rejects(ignores.api.updateContact('1', { ...original, email: 'a@b.test' }, original), /Email not saved/);
@@ -82,7 +83,27 @@ test('new contact needs a real saved record', async () => {
   const form = { ...plain(edit.emptyContactForm('07700 900456')), firstName: 'Priya', lastName: 'Rao' };
   const ok = service(() => ({ uid: 'new-1' }));
   assert.equal(await ok.api.createContact(form, 'candidate'), 'new-1');
-  assert.deepEqual(ok.calls[0][2], { first_name: 'Priya', last_name: 'Rao', mobile: '07700 900456', ats_sync: 'daily', kind: 'candidate' });
+  assert.deepEqual(ok.calls[0][2], { first_name: 'Priya', last_name: 'Rao', mobile: '+447700900456', ats_sync: 'daily', kind: 'candidate' });
   await assert.rejects(service(() => null).api.createContact(form, 'client'), /Not saved/);
   await assert.rejects(service(() => { throw new ApiError(405); }).api.createContact(form, 'client'), /not switched on/);
+});
+
+test('numbers go to the server in international form', () => {
+  assert.equal(edit.apiPhone('07700 900456'), '+447700900456');
+  assert.equal(edit.apiPhone('+44 (0)1632 960001'), '+441632960001');
+  assert.equal(edit.apiPhone('0033 1 23 45 67 89'), '+33123456789');
+  assert.equal(edit.contactFormError({ ...original, mobile: '7700900456' }, original).field, 'mobile', 'no country code');
+  assert.deepEqual(plain(edit.toApiChanges({ workPhone: '' })), { office_phone: '', ats_sync: 'daily' }, 'a cleared number stays cleared');
+});
+
+test('countries are shown as names and sent as two-letter codes', () => {
+  const form = edit.contactToForm({ id: '1', name: 'A B', phone: '', category: 'client', isFavourite: false, address: { country: 'GB' } });
+  assert.equal(form.country, 'United Kingdom');
+  for (const typed of ['uk', 'GB', 'united kingdom', 'Scotland']) {
+    assert.deepEqual(plain(edit.toApiChanges(edit.contactChanges({ ...original, country: typed }, original))), { country: 'GB', ats_sync: 'daily' });
+  }
+  assert.equal(country.countryCode("Cote d'Ivoire"), 'CI');
+  assert.equal(edit.contactFormError({ ...original, country: 'Narnia' }, original).field, 'country');
+  assert.equal(edit.contactFormError({ ...original, country: 'Old text' }, { ...original, country: 'Old text' }), null, 'untouched old data never blocks a save');
+  assert.deepEqual(plain(edit.unsavedFields({ country: 'United Kingdom' }, form)), []);
 });

@@ -7,6 +7,7 @@ export const CONTACT_IDS = {
   kLee: 'contact-k-lee',
   mReid: 'contact-m-reid',
   aShah: 'contact-a-shah',
+  priyaRao: 'contact-priya-rao',
 } as const;
 
 export const mockContacts: Contact[] = [
@@ -38,7 +39,8 @@ export const mockContacts: Contact[] = [
     atsStatus: 'Active client',
     atsStatusDetail: '2 open jobs',
     openJobs: 2,
-    lastContact: yesterdayAt(11, 5),
+    // The date in the Go-Live design.
+    lastContact: new Date(2026, 11, 21, 11, 5).toISOString(),
   },
   {
     id: CONTACT_IDS.kLee,
@@ -79,6 +81,25 @@ export const mockContacts: Contact[] = [
     company: 'Stafflink Supplies',
     isFavourite: false,
     atsId: 'ATS-30088',
+  },
+  // Record, Edit Contact and New Contact in the Go-Live design.
+  {
+    id: CONTACT_IDS.priyaRao,
+    name: 'Priya Rao',
+    firstName: 'Priya',
+    lastName: 'Rao',
+    // Office first: the unknown caller on Calls is 07700 900123, and New Contact starts from it.
+    phone: '01632 960001',
+    mobile: '07700 900123',
+    workPhone: '01632 960001',
+    email: 'priya@harbour.example',
+    socialUrl: 'https://linkedin.com/in/priyarao',
+    category: 'client',
+    company: 'Harbour Foods',
+    jobTitle: 'Site Manager',
+    address: { street: '12 Harbour Road', city: 'Leith', postcode: 'EH6 6AA', country: 'United Kingdom' },
+    isFavourite: false,
+    atsSync: 'pending',
   },
 ];
 

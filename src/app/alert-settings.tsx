@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { StyleSheet, Switch, View } from 'react-native';
 import Animated from 'react-native-reanimated';
+import { feedback } from '../services/feedback';
 import { AlertPrefRow, TOGGLE_COLUMN } from '../components/alerts/AlertPrefRow';
 import { StandaloneTabBar } from '../components/layout/BottomTabBar';
 import { DetailHeader } from '../components/layout/DetailHeader';
@@ -84,7 +85,10 @@ export default function AlertSettingsScreen() {
             <Switch
               accessibilityLabel="Quiet Hours"
               value={quietHours.on}
-              onValueChange={setQuietHours}
+              onValueChange={(on) => {
+                feedback.press();
+                setQuietHours(on);
+              }}
               trackColor={{ false: colors.disabled, true: colors.aiBlue }}
               thumbColor="#FFFFFF"
             />

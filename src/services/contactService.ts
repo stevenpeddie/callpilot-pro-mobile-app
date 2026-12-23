@@ -36,6 +36,8 @@ export interface ContactSyncJob {
   skipped: number;
   error?: string;
   finished_at?: string | null;
+  /** In the future: paused at the provider's daily limit until then. */
+  resume_after?: string | null;
 }
 
 const CONTACTS_PAGE_SIZE = 50;

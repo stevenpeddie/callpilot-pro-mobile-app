@@ -35,6 +35,8 @@ export interface Contact {
   address?: { street?: string; city?: string; postcode?: string; country?: string };
   /** 'pending' = saved in CallPilot, goes to the CRM / ATS in the daily update. */
   atsSync?: 'pending' | 'failed';
+  /** Why the CRM / ATS update failed; the edit itself is still saved. */
+  atsSyncError?: string;
   location?: string;
 
   isFavourite: boolean;

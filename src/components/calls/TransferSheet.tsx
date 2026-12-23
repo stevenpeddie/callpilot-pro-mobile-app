@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useCallTransfer } from '../../hooks/useCallTransfer';
+import { useMyUserId } from '../../hooks/useMyUserId';
 import { callService, type TransferTarget } from '../../services/callService';
 import type { TransferMode } from '../../services/callTransferService';
 import { ACCENT, colors, fontFamily, isDarkAppearance, radius, spacing } from '../../theme';
@@ -30,8 +31,9 @@ export function TransferSheet({ visible, phoneNumber, connected, onClose, onTran
   const notified = useRef<string | null>(null);
   const { session, busy, needsRecovery } = transfer;
   const choosing = !session && !needsRecovery;
-  const colleagues = useQuery({ queryKey: ['call-colleagues'], queryFn: () => callService.getColleagues(), enabled: visible && choosing, retry: 1 });
-  const staff = colleagues.data ?? [];
+  const colleagues = useQuery({ queryKey: ['call-colleagues'], queryFn: () => callService.getColleagues(), enabled: visible && choosing, retry: 1, staleTime: 0 });
+  const myUserId = useMyUserId();
+  const staff = (colleagues.data ?? []).filter((person) => myUserId === null || person.user_id !== myUserId);
 
   useEffect(() => {
     if (session?.status === 'completed' && notified.current !== session.uid) {

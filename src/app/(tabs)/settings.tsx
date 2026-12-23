@@ -20,7 +20,7 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { SettingsRow } from '../../components/ui/SettingsRow';
 import { ToggleRow } from '../../components/ui/ToggleRow';
-import { canManage, useCapabilities } from '../../hooks/useCapabilities';
+import { useCapabilities } from '../../hooks/useCapabilities';
 import { usePhoneSettings } from '../../hooks/usePhoneSettings';
 import { authService } from '../../services/authService';
 import type { PhoneSettingKey } from '../../services/phoneSettingsService';
@@ -94,22 +94,17 @@ export default function SettingsScreen() {
 
   const phone = usePhoneSettings();
   const capabilities = useCapabilities();
-  const mayManage = canManage(capabilities);
   const [connectionsOpen, setConnectionsOpen] = useState(false);
   const connections = CONNECTIONS.filter(({ key }) => typeof capabilities?.connections?.[key] === 'boolean').map(
     ({ key, label }) => ({ label, on: capabilities?.connections[key] === true }),
   );
   const automation = AUTOMATION.filter(([key]) => phone.settings[key] !== undefined);
 
-  /** A server switch: managers change it, everyone else sees On / Off. Nothing when the server has none. */
+  /** The user's own server switch. Nothing when the server has none. */
   const switchRow = (key: PhoneSettingKey, title: string, divider = true) => {
     const on = phone.settings[key];
     if (on === undefined) return null;
-    return mayManage ? (
-      <SettingsRow key={key} title={title} divider={divider} on={on} onToggle={() => void phone.toggle(key)} />
-    ) : (
-      <SettingsRow key={key} title={title} divider={divider} value={on ? 'On' : 'Off'} />
-    );
+    return <SettingsRow key={key} title={title} divider={divider} on={on} onToggle={() => phone.toggle(key)} />;
   };
 
   const hoursLabel = `${settings.businessHours.start}–${settings.businessHours.end}`;
@@ -239,6 +234,13 @@ export default function SettingsScreen() {
         />
         </> : null}
       </Card>
+      {phone.stopWarning ? (
+        <View style={styles.stopWarning} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <AppText variant="cardTitle">Active recording stop not confirmed</AppText>
+          <AppText variant="supporting">{phone.stopWarning}</AppText>
+          <AppButton label="Retry" variant="secondary" compact loading={phone.retrying} onPress={phone.retryStop} />
+        </View>
+      ) : null}
 
       {automation.length > 0 ? (
         <>
@@ -248,9 +250,9 @@ export default function SettingsScreen() {
           </Card>
         </>
       ) : null}
-      {phone.failed ? (
+      {phone.error ? (
         <AppText variant="supporting" style={styles.failed}>
-          Not saved. Try again.
+          {phone.error}
         </AppText>
       ) : null}
 
@@ -418,6 +420,14 @@ const styles = StyleSheet.create({
   },
   close: {
     marginTop: spacing.md,
+  },
+  stopWarning: {
+    marginTop: spacing.sm,
+    padding: spacing.md,
+    gap: spacing.sm,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: ACCENT.red,
   },
   failed: {
     marginTop: spacing.sm,

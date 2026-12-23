@@ -1,10 +1,11 @@
 import { ChevronRight } from 'lucide-react-native';
 import React from 'react';
-import { StyleSheet, Switch, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { feedback } from '../../services/feedback';
 import { colors, fontFamily, spacing } from '../../theme';
 import { AppText } from './AppText';
 import { PressableScale } from './motion';
+import { SlimSwitch } from './SlimSwitch';
 
 interface SettingsRowProps {
   title: string;
@@ -50,15 +51,13 @@ export function SettingsRow({
       ) : null}
       {right}
       {onToggle ? (
-        <Switch
+        <SlimSwitch
           accessibilityLabel={accessibilityLabel ?? title}
-          value={on}
-          onValueChange={() => {
+          value={Boolean(on)}
+          onToggle={() => {
             feedback.press();
             onToggle();
           }}
-          trackColor={{ false: colors.disabled, true: colors.mint }}
-          thumbColor="#FFFFFF"
         />
       ) : null}
       {onPress ? <ChevronRight size={18} color={colors.textPrimary} /> : null}

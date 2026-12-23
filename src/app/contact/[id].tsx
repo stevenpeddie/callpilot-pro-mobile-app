@@ -108,6 +108,7 @@ export default function ContactRecordScreen() {
       .deleteContact(contact.id)
       .then(() => {
         void queryClient.invalidateQueries({ queryKey: ['contacts'] });
+        setEditing(false);
         router.replace('/(tabs)/contacts');
       })
       .catch(() => Alert.alert('Delete contact', 'Could not delete this contact.'));
@@ -237,6 +238,7 @@ export default function ContactRecordScreen() {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Undo number change"
+            onPressIn={feedback.press}
             onPress={undoNumberChange}
             disabled={undoing}
             hitSlop={8}
@@ -284,7 +286,7 @@ export default function ContactRecordScreen() {
             <View style={[styles.detail, styles.detailDivider]}>
               <View style={[styles.syncDot, { backgroundColor: contact.atsSync === 'failed' ? ACCENT.red : ACCENT.amber }]} />
               <AppText style={styles.detailValue}>
-                {contact.atsSync === 'failed' ? 'Not sent to the CRM / ATS' : 'Goes to the CRM / ATS in today’s update'}
+                {contact.atsSync === 'failed' ? contact.atsSyncError || 'Not sent to the CRM / ATS' : 'Goes to the CRM / ATS in today’s update'}
               </AppText>
             </View>
           ) : null}
@@ -333,20 +335,18 @@ export default function ContactRecordScreen() {
         initialKind={contact.category === 'client' ? 'client' : 'candidate'}
         onClose={() => setEditing(false)}
         onSave={saveContact}
-        onDelete={() => {
-          setEditing(false);
-          setConfirmingDelete(true);
-        }}
-      />
-
-      <ConfirmationModal
-        visible={confirmingDelete}
-        title="Delete contact?"
-        message={`${name} will be removed from your CallPilot contact cache. The next ATS sync can bring them back.`}
-        confirmLabel="Delete"
-        onConfirm={deleteContact}
-        onCancel={() => setConfirmingDelete(false)}
-      />
+        onDelete={() => setConfirmingDelete(true)}
+      >
+        {/* Inside the editor: iOS drops a modal opened while another one is closing. */}
+        <ConfirmationModal
+          visible={confirmingDelete}
+          title="Delete contact?"
+          message={`${name} will be removed from your CallPilot contact cache. The next ATS sync can bring them back.`}
+          confirmLabel="Delete"
+          onConfirm={deleteContact}
+          onCancel={() => setConfirmingDelete(false)}
+        />
+      </ContactEditor>
     </ScreenContainer>
   );
 }

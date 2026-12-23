@@ -4,6 +4,7 @@
  * one update a day (`ats_sync: "daily"`), never one request per edit.
  */
 import type { Contact } from '../types/contact';
+import { countryCode, countryName } from './country';
 import { formatPhone, normalizePhone } from './formatPhone';
 
 export interface ContactForm {
@@ -76,6 +77,12 @@ function isLandline(number: string): boolean {
   return /^(\+44|0044|0)[1235689]/.test(normalizePhone(number));
 }
 
+/** The API takes international numbers only: "07700 900456" -> "+447700900456"; "" when it is not a full number. */
+export function apiPhone(value: string): string {
+  const raw = normalizePhone(value).replace(/^00/, '+').replace(/^\+440/, '+44').replace(/^0(?=\d{9,10}$)/, '+44');
+  return /^\+[1-9]\d{7,14}$/.test(raw) ? raw : '';
+}
+
 export function emptyContactForm(phone = ''): ContactForm {
   const form = Object.fromEntries(FIELDS.map((field) => [field, ''])) as unknown as ContactForm;
   if (phone) form[isLandline(phone) ? 'workPhone' : 'mobile'] = formatPhone(phone);
@@ -99,7 +106,7 @@ export function contactToForm(contact: Contact): ContactForm {
     street: contact.address?.street ?? '',
     city: contact.address?.city ?? '',
     postcode: contact.address?.postcode ?? '',
-    country: contact.address?.country ?? '',
+    country: countryName(contact.address?.country ?? ''),
   };
 }
 
@@ -132,6 +139,7 @@ export function tidyField(field: ContactField, value: string): string {
   if (field === 'email') return clean.toLowerCase();
   if (field === 'social') return socialUrl(clean) || clean;
   if (field === 'postcode') return clean.toUpperCase();
+  if (field === 'country') return countryName(clean);
   return clean;
 }
 
@@ -141,11 +149,13 @@ export function contactFormError(form: ContactForm, original?: ContactForm): { f
   for (const field of ['mobile', 'workPhone'] as const) {
     const value = text(form[field]);
     const changed = !original || !sameNumber(value, original[field]);
-    if (value && changed && !PHONE.test(value)) return { field, message: 'Enter the full number.' };
+    if (value && changed && (!PHONE.test(value) || !apiPhone(value))) return { field, message: 'Enter the full number.' };
   }
   if (!text(form.mobile) && !text(form.workPhone)) return { field: 'mobile', message: 'Enter a mobile or office number.' };
   if (text(form.email) && !EMAIL.test(text(form.email))) return { field: 'email', message: 'Check the email address.' };
   if (text(form.social) && !socialUrl(form.social)) return { field: 'social', message: 'Check the social media link.' };
+  const country = text(form.country);
+  if (country && country !== original?.country && !countryCode(country)) return { field: 'country', message: 'Check the country.' };
   return null;
 }
 
@@ -162,7 +172,11 @@ export function contactChanges(form: ContactForm, original: ContactForm): Partia
 
 export function toApiChanges(changes: Partial<ContactForm>): Record<string, unknown> {
   const body: Record<string, unknown> = {};
-  for (const field of FIELDS) if (changes[field] !== undefined) body[API_FIELD[field]] = changes[field];
+  for (const field of FIELDS) {
+    const value = changes[field];
+    if (value === undefined) continue;
+    body[API_FIELD[field]] = isPhone(field) ? apiPhone(value) : field === 'country' ? countryCode(value) : value;
+  }
   return { ...body, ats_sync: 'daily' };
 }
 

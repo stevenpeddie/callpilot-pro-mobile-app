@@ -4,7 +4,7 @@ import { Platform } from 'react-native';
 import type { User } from '../types/auth';
 
 export const API_BASE_URL =
-  (process.env.EXPO_PUBLIC_API_URL || 'https://devapi.callpilot.pro/api/v1').replace(/\/$/, '');
+  (process.env.EXPO_PUBLIC_API_URL || 'https://api.callpilot.pro/api/v1').replace(/\/$/, '');
 
 const SESSION_KEY = 'callpilot.session.v2';
 const ACCESS_KEY = 'callpilot.access';

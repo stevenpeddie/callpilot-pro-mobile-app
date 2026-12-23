@@ -66,6 +66,8 @@ export interface ApiContact {
   note?: string;
   /** pending / failed until the daily CRM / ATS update has run. */
   ats_sync_status?: string;
+  /** Safe explanation when the status is failed. */
+  ats_sync_error?: string;
   mobile?: string | null;
   office_phone?: string | null;
   company_phone?: string | null;
@@ -231,6 +233,10 @@ function bestPhone(...numbers: (string | null | undefined)[]): string {
 }
 
 export function mapContact(api: ApiContact): Contact {
+  // A full profile says exactly which number and name is which, so a cleared
+  // field stays empty instead of falling back to older data.
+  const exactNumbers = Boolean(api.mobile || api.office_phone);
+  const exactName = Boolean(api.first_name || api.last_name);
   return {
     id: api.uid,
     // Display only (never written back to the ATS): "ABDULLAH AL-AZZAWI" -> "Abdullah Al-Azzawi".
@@ -240,11 +246,11 @@ export function mapContact(api: ApiContact): Contact {
     category: toCategory(api.kind, api.is_internal || api.is_staff),
     company: companyName(api.company ?? api.metadata?.company) || undefined,
     jobTitle: api.job_title ?? api.metadata?.position ?? undefined,
-    firstName: api.first_name || undefined,
-    lastName: api.first_name ? api.last_name ?? '' : undefined,
-    mobile: api.mobile || undefined,
+    firstName: exactName ? api.first_name ?? '' : undefined,
+    lastName: exactName ? api.last_name ?? '' : undefined,
+    mobile: api.mobile || (exactNumbers && api.mobile === '' ? '' : undefined),
     socialUrl: api.social_url || undefined,
-    workPhone: api.office_phone || api.metadata?.office_phone || undefined,
+    workPhone: api.office_phone || (exactNumbers && api.office_phone === '' ? '' : api.metadata?.office_phone || undefined),
     address: {
       street: api.street ?? api.metadata?.address?.street,
       city: api.city ?? api.metadata?.address?.city,
@@ -252,6 +258,7 @@ export function mapContact(api: ApiContact): Contact {
       country: api.country ?? api.metadata?.address?.country,
     },
     atsSync: api.ats_sync_status === 'pending' || api.ats_sync_status === 'failed' ? api.ats_sync_status : undefined,
+    atsSyncError: (api.ats_sync_status === 'failed' && api.ats_sync_error) || undefined,
     isFavourite: Boolean(api.favourite),
     atsId: api.ats_id || undefined,
     atsStatus: atsStatusLabel(api.status),
