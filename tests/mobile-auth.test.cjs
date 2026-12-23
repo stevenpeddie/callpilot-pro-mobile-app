@@ -54,13 +54,18 @@ test('OTP-bound mobile sessions, Firebase registration, offline restore and acco
     if (q.path === '/jigsaw/overview/') return response(200, { organization: { uid: 'business-uid' } });
     if (q.path === '/jigsaw/auth/device/') { assert.equal(q.headers['X-Organization-Id'], 'business-uid'); assert.equal(q.body.platform, 'android'); return response(201, { device: { uid: 'handset-uid' }, access: 'bound-access', refresh: 'bound-refresh' }); }
     if (q.path === '/me/') return response(200, { email: 'owner@example.test', first_name: 'Test', last_name: 'Owner' });
-    if (q.path === '/phone_number/') return response(200, { results: [{ phone_number: '+447700900123' }] });
+    if (q.path === '/voice/api/setup/') {
+      assert.equal(q.headers['X-Organization-Id'], 'business-uid');
+      return response(200, { main_number: '+447418606984' });
+    }
     throw new Error(q.path);
   });
   assert.equal((await auth.login('owner@example.test', 'fixture')).otpRequired, true);
   await auth.verifyOtp('owner@example.test', '123456');
   assert.deepEqual(api.tokenStore.getSession(), { deviceUid: 'handset-uid', organizationUid: 'business-uid' });
   const user = await auth.fetchSessionUser(); assert.equal(user.deviceUid, 'handset-uid');
+  assert.equal(user.businessNumber, '+447418606984');
+  assert.equal(r.calls.some(q => q.path === '/phone_number/'), false);
   let refreshCount = 0;
   r.onFetch(q => {
     if (q.path === '/jigsaw/auth/refresh/') { refreshCount++; assert.equal(q.body.refresh, 'bound-refresh'); return response(200, { access: 'new-access', refresh: 'new-refresh' }); }
@@ -101,6 +106,45 @@ test('notification permission changes recover without repeated denied prompts', 
   r.onFetch(() => response(200, { fcm_registered: true }));
   assert.equal((await push.registerRemotePush()).ready, true);
   assert.equal(r.permissionRequests(), 0);
+});
+
+test('business line follows voice setup across restore and never uses the legacy inventory', async () => {
+  const r = runtime(), api = r.load('api'), auth = r.load('authService').authService;
+  await api.tokenStore.beginSession('bound-access', 'bound-refresh');
+  await api.tokenStore.saveBoundSession('bound-access', 'bound-refresh', { deviceUid: 'handset', organizationUid: 'business' });
+  const stale = { id: 'owner@example.test', email: 'owner@example.test', name: 'Owner', businessNumber: '+447700900111' };
+  await api.tokenStore.setUser(stale);
+  let mainNumber = '+447700900222';
+  r.onFetch(q => {
+    if (q.path === '/me/') return response(200, { email: stale.email });
+    if (q.path === '/voice/api/setup/') {
+      assert.equal(q.headers['X-Organization-Id'], 'business');
+      return response(200, { main_number: mainNumber });
+    }
+    // A legacy inventory entry must never become the business caller ID.
+    if (q.path === '/phone_number/') return response(200, { results: [{ phone_number: stale.businessNumber }] });
+    throw new Error(q.path);
+  });
+  assert.equal((await auth.restoreSession()).businessNumber, mainNumber);
+  mainNumber = '+447700900333';
+  assert.equal((await auth.restoreSession()).businessNumber, mainNumber);
+  assert.equal(api.tokenStore.getCachedUser().businessNumber, mainNumber);
+  assert.equal(r.calls.some(q => q.path === '/phone_number/'), false);
+});
+
+test('missing main voice line or phone access leaves the number unavailable', async () => {
+  for (const status of [200, 403]) {
+    const r = runtime(), api = r.load('api'), auth = r.load('authService').authService;
+    await api.tokenStore.beginSession('access', 'refresh');
+    await api.tokenStore.setUser({ id: 'owner@example.test', email: 'owner@example.test', name: 'Owner', businessNumber: '+447700900111' });
+    r.onFetch(q => {
+      if (q.path === '/me/') return response(200, { email: 'owner@example.test' });
+      assert.equal(q.path, '/voice/api/setup/');
+      return response(status, { main_number: null });
+    });
+    assert.equal((await auth.fetchSessionUser()).businessNumber, '');
+    assert.equal(api.tokenStore.getCachedUser().businessNumber, '');
+  }
 });
 
 

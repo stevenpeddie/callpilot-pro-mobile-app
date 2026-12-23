@@ -8,7 +8,7 @@ import { notificationService } from './notificationService';
 export interface LoginResult { otpRequired: boolean; }
 interface TokenResponse { otp_required?: boolean; otp_challenge?: string; access?: string; refresh?: string; }
 interface MeResponse { first_name?: string; last_name?: string; email: string; is_otp_required?: boolean; }
-interface PhoneNumbersResponse { results?: { phone_number?: string }[]; }
+interface VoiceSetupResponse { main_number: string | null; }
 
 // The challenge identifies the server's exact login attempt. It is not persisted.
 let pendingChallenge: { email: string; uid: string } | null = null;
@@ -52,15 +52,17 @@ const liveAuthService = {
   },
 
   async fetchSessionUser(): Promise<User> {
-    const [me, numbers] = await Promise.all([
+    const [me, voiceSetup] = await Promise.all([
       apiRequest<MeResponse>('/me/'),
-      apiRequest<PhoneNumbersResponse>('/phone_number/').catch(() => ({ results: [] }) as PhoneNumbersResponse),
+      // This is the selected business's active outbound voice line. The legacy
+      // phone-number inventory can contain a different provider's number.
+      apiRequest<VoiceSetupResponse>('/voice/api/setup/').catch(() => null),
     ]);
     if (!tokenStore.hasSession()) throw new ApiError(401, null, 'Sign in again to renew this session.');
     const binding = tokenStore.getSession();
     const user: User = {
       id: me.email, name: [me.first_name, me.last_name].filter(Boolean).join(' ') || me.email,
-      email: me.email, businessNumber: numbers.results?.[0]?.phone_number ?? '',
+      email: me.email, businessNumber: voiceSetup?.main_number ?? '',
       deviceUid: binding.deviceUid ?? undefined, organizationUid: binding.organizationUid ?? undefined,
     };
     await tokenStore.setUser(user);

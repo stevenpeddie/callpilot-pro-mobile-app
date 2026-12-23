@@ -8,7 +8,6 @@ import { ScreenContainer } from '../components/layout/ScreenContainer';
 import { ScreenHeader } from '../components/layout/ScreenHeader';
 import { AppText } from '../components/ui/AppText';
 import { PulsingDot } from '../components/ui/motion';
-import { BUSINESS_NUMBER } from '../data/constants';
 import { useCommunications } from '../hooks/useCommunications';
 import { useContacts } from '../hooks/useContacts';
 import { findContactByPhone } from '../utils/contactLookup';
@@ -24,8 +23,7 @@ import { ConnectionStatusBar } from '../components/calls/ConnectionStatusBar';
 import { useConnectionKind } from '../hooks/useConnectionStatus';
 
 export default function KeypadScreen() {
-  // Falls back to the shared constant so the card never shows an empty number.
-  const businessNumber = useAuthStore((s) => s.user?.businessNumber) ?? BUSINESS_NUMBER;
+  const businessNumber = useAuthStore((s) => s.user?.businessNumber);
   const dialedNumber = useCallStore((s) => s.dialedNumber);
   const appendDigit = useCallStore((s) => s.appendDigit);
   const deleteDigit = useCallStore((s) => s.deleteDigit);
@@ -94,7 +92,7 @@ export default function KeypadScreen() {
       ? { dot: ACCENT.mint, label: `Connected · ${formatDuration(Math.max(1, elapsed))}` }
       : dialState === 'ringing'
         ? { dot: ACCENT.aiBlue, label: 'Calling…' }
-        : { dot: lineDot, label: `Business Line · ${formatUk(businessNumber)}` };
+        : { dot: lineDot, label: businessNumber ? `Business Line · ${formatUk(businessNumber)}` : 'Business Line · Number unavailable' };
 
   return (
     <ScreenContainer
