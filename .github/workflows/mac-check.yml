@@ -1,0 +1,12 @@
+name: Which Mac is free
+on: { push: { branches: [mac-check] } }
+permissions: {}
+jobs:
+  mac:
+    strategy: { fail-fast: false, matrix: { os: [macos-latest, macos-26, macos-15, macos-14, macos-26-intel, macos-15-intel] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          V="$(sw_vers -productVersion) $(uname -m)"; X="$(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
+          echo "::notice::$V | $(xcodebuild -version | tr '\n' ' ') | $X"
