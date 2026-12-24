@@ -424,10 +424,11 @@ export const useCallStore = create<CallState>((set, get) => {
           onError: (message) => Alert.alert('Incoming call', message),
         });
         startPush();
+        notificationService.setStatusListener((status) => set({ pushReady: status.ready, pushDetail: status.detail }));
         void notificationService.registerRemotePush().then((status) => {
           if (!voipInitialised) return;
           set({ pushReady: status.ready, pushDetail: status.detail });
-          if (status.ready) startPush();
+          if (status.ready || status.ringsByPush) startPush();
           else set({ voipDetail: status.detail || 'Closed-app calls need push registration.' });
         });
       }
@@ -449,6 +450,7 @@ export const useCallStore = create<CallState>((set, get) => {
       callGeneration += 1;
       clearCallIdentity();
       mobileCallService.stop();
+      notificationService.setStatusListener(null);
       notificationService.stopRemotePush();
       keepAlive.stop();
       void voipService.disconnect();

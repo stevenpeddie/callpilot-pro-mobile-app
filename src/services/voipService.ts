@@ -504,7 +504,7 @@ class NativeVoipService implements VoipEngine {
         // An iPhone that is not registered for call push is still rung directly by
         // the server, so it must ring here instead of refusing the call.
         if (tokenStore.isDeviceBound() && (Platform.OS === 'android'
-          || Platform.OS === 'ios' && notificationService.getRemotePushStatus().ready)) {
+          || Platform.OS === 'ios' && Boolean(this.expectedMobile || notificationService.getRemotePushStatus().ringsByPush))) {
           const expected = this.expectedMobile;
           if (!expected || Date.parse(expected.expires_at) <= Date.now() || !matchesMobileCall(msg, expected, call)) {
             try { call.hangup(); } catch {}

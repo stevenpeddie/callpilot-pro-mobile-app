@@ -18,7 +18,7 @@ function play(phases, message) {
     zustand: require('zustand'),
     'react-native': { Alert: { alert() {} }, AppState: { currentState: 'active' }, Platform: { OS: 'ios' } },
     '../services/voipService': { usesWebVoipEngine: false, voipSupported: true, prefetchCallIdentity: async () => ({}), nativeVoipService: new Proxy({}, { get: (_t, key) => (value) => { if (value?.onCallPhase) listener = value; return Promise.resolve(); } }) },
-    '../services/notificationService': { notificationService: { getRemotePushStatus: () => ({ ready: false }), registerRemotePush: async () => ({ ready: false }) } },
+    '../services/notificationService': { notificationService: { getRemotePushStatus: () => ({ ready: false }), registerRemotePush: async () => ({ ready: false }), setStatusListener() {}, stopRemotePush() {} } },
     '../services/mobileCallService': { mobileCallService: idle }, '../services/feedback': { feedback: idle }, '../services/keepAlive': { keepAlive: idle },
   };
   const module = { exports: {} };

@@ -26,13 +26,17 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     var invitation: [String: Any] = [:]
     var answered = false
     var connected = false
+    /** Held until the voice SDK connects, so CallKit shows "connecting" meanwhile. */
+    var answerAction: CXAnswerCallAction?
     /** Ended by the app itself: don't echo CallKit's end action back to JS. */
     var endingFromApp = false
     var expiry: Timer?
   }
 
   private var pendingAction: [String: Any]?
+  /** Calls already over on this phone: a late or repeated push must not ring again. */
   private var cancelled: [UUID: Date] = [:]
+  private var audioActive = false
   private var registry: PKPushRegistry?
   private let provider: CXProvider
   private let controller = CXCallController()
@@ -101,12 +105,16 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
       let raw = data["call_uuid"] as? String, let uuid = UUID(uuidString: raw),
       let sent = Self.parseDate(data["sent_at"] as? String),
       abs(sent.timeIntervalSinceNow) <= 90 else { return false }
-    cancelled = cancelled.filter { $0.value > Date() }
-    if cancelled.count >= 100 { cancelled = [:] }
-    cancelled[uuid] = Date().addingTimeInterval(90)
+    suppress(uuid)
     if let info = calls[uuid], !info.connected { finish(uuid, reason: .answeredElsewhere) }
     send("onCallCancelled", ["call_uuid": raw.lowercased()])
     return true
+  }
+
+  private func suppress(_ uuid: UUID) {
+    cancelled = cancelled.filter { $0.value > Date() }
+    if cancelled.count >= 100 { cancelled = [:] }
+    cancelled[uuid] = Date().addingTimeInterval(90)
   }
 
   // MARK: JS-facing API
@@ -150,8 +158,11 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     info.expiry?.invalidate()
     info.expiry = nil
     info.connected = true
+    let answer = info.answerAction
+    info.answerAction = nil
     calls[uuid] = info
-    // Incoming calls are shown as connected once the answer action is fulfilled.
+    // CallKit now shows the call as connected and activates its audio session.
+    answer?.fulfill()
   }
 
   /**
@@ -183,8 +194,12 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
   }
 
   private func finish(_ uuid: UUID, reason: CXCallEndedReason) {
+    let answer = calls[uuid]?.answerAction
     calls[uuid]?.expiry?.invalidate()
     calls[uuid] = nil
+    suppress(uuid)
+    answer?.fail()
+    releaseManualAudio()
     if pendingAction?["call_uuid"] as? String == uuid.uuidString.lowercased() { pendingAction = nil }
     provider.reportCall(with: uuid, endedAt: Date(), reason: reason)
   }
@@ -273,22 +288,40 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
       send("onCallAction", ["action": "end", "call_uuid": uuid.uuidString.lowercased()])
     }
     calls.removeAll()
+    audioActive = false
+    releaseManualAudio()
+  }
+
+  func provider(_ provider: CXProvider, timedOutPerforming action: CXAction) {
+    guard let answer = action as? CXAnswerCallAction, calls[answer.callUUID] != nil else { return }
+    calls[answer.callUUID]?.answerAction = nil
+    finish(answer.callUUID, reason: .failed)
+    send("onCallAction", ["action": "end", "call_uuid": answer.callUUID.uuidString.lowercased()])
   }
 
   func provider(_ provider: CXProvider, perform action: CXAnswerCallAction) {
     guard var info = calls[action.callUUID] else { return action.fail() }
     info.answered = true
+    if !info.connected { info.answerAction = action }
     calls[action.callUUID] = info
     pendingAction = info.invitation.merging(["action": "answer"]) { _, value in value }
     configureAudioSession()
+    // WebRTC may be ready before CallKit activates audio: it waits for didActivate.
+    let audio = RTCAudioSession.sharedInstance()
+    audio.useManualAudio = true
+    audio.isAudioEnabled = audioActive
     send("onCallAction", ["action": "answer", "call_uuid": action.callUUID.uuidString.lowercased()])
-    action.fulfill()
+    // Otherwise fulfilled in callConnected, or failed when the call ends first.
+    if info.connected { action.fulfill() }
   }
 
   func provider(_ provider: CXProvider, perform action: CXEndCallAction) {
     let info = calls[action.callUUID]
     calls[action.callUUID]?.expiry?.invalidate()
     calls[action.callUUID] = nil
+    suppress(action.callUUID)
+    info?.answerAction?.fail()
+    releaseManualAudio()
     if let info, !info.endingFromApp {
       pendingAction = info.invitation.merging(["action": "decline", "call_active": info.connected]) { _, value in value }
       send("onCallAction", ["action": "end", "call_uuid": action.callUUID.uuidString.lowercased()])
@@ -315,11 +348,25 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
   }
 
   func provider(_ provider: CXProvider, didActivate audioSession: AVAudioSession) {
-    RTCAudioSession.sharedInstance().audioSessionDidActivate(audioSession)
+    audioActive = true
+    let audio = RTCAudioSession.sharedInstance()
+    audio.audioSessionDidActivate(audioSession)
+    audio.isAudioEnabled = true
   }
 
   func provider(_ provider: CXProvider, didDeactivate audioSession: AVAudioSession) {
+    audioActive = false
     RTCAudioSession.sharedInstance().audioSessionDidDeactivate(audioSession)
+    releaseManualAudio()
+  }
+
+  /** Calls outside CallKit let WebRTC start audio itself. Kept while CallKit audio or a call is live. */
+  private func releaseManualAudio() {
+    guard calls.isEmpty, !audioActive else { return }
+    let audio = RTCAudioSession.sharedInstance()
+    guard audio.useManualAudio else { return }
+    audio.isAudioEnabled = false
+    audio.useManualAudio = false
   }
 
   private func configureAudioSession() {

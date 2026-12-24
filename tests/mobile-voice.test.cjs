@@ -71,7 +71,7 @@ function fixture({ platform = 'android', pushReady = true } = {}) {
     './api': api, './config': { SERVICE_MODE: 'live' }, './mobileCallProtocol': protocol,
     '../utils/lineStatus': lineStatus,
     '../utils/connection': compile('src/utils/connection.ts', {}),
-    './notificationService': { notificationService: { getRemotePushStatus: () => ({ ready: pushReady }) } },
+    './notificationService': { notificationService: { getRemotePushStatus: () => ({ ready: pushReady, ringsByPush: pushReady }) } },
     './whatsappCallService': { whatsappCallService: {} },
     '@telnyx/react-native-voice-sdk': { TelnyxRTC: Client },
     'react-native-incall-manager': { default: { start() {}, stop() {}, setForceSpeakerphoneOn() {} } },
