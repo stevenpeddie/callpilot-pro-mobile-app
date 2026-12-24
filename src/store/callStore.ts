@@ -160,6 +160,8 @@ function buildActiveCall(
 let voipInitialised = false;
 /** Bumped whenever a call ends, so a call still being placed knows it was ended. */
 let callGeneration = 0;
+/** True once the current call has connected. A call that never did has no talk time. */
+let callConnected = false;
 /** Bumped on sign-out, so a late response never lands in the next account. */
 let historyGeneration = 0;
 let loadingHistory: Promise<void> | null = null;
@@ -172,10 +174,9 @@ export const useCallStore = create<CallState>((set, get) => {
     callGeneration += 1;
     const { activeCall, calls } = get();
     if (activeCall) {
-      const durationSeconds = Math.max(
-        1,
-        Math.round((Date.now() - activeCall.startedAt) / 1000),
-      );
+      const durationSeconds = callConnected || !get().isLiveCall
+        ? Math.max(1, Math.round((Date.now() - activeCall.startedAt) / 1000))
+        : 0;
       const endedCall: Call = {
         id: `call-local-${Date.now()}`,
         contactId: activeCall.contactId,
@@ -199,6 +200,7 @@ export const useCallStore = create<CallState>((set, get) => {
         },
       });
     }
+    callConnected = false;
     set({
       activeCall: null,
       callPhase: null,
@@ -260,6 +262,7 @@ export const useCallStore = create<CallState>((set, get) => {
       const prevPhase = get().callPhase;
       set({ callPhase: phase, isOnHold: phase === 'held' });
       // Restart the timer the moment the call first connects (not on unhold).
+      if (phase === 'active') callConnected = true;
       if (phase === 'active' && prevPhase !== 'active' && prevPhase !== 'held') {
         if (get().activeMobileCallUuid) mobileCallService.markMediaActive();
         const { activeCall } = get();

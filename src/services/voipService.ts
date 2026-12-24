@@ -149,7 +149,7 @@ export function describeCallEnd(reason: CallEndReason | null, wasActive: boolean
   const sipKnown: Record<number, string> = {
     403: 'The call was refused by the phone network (SIP 403). Check the business line can call this destination.',
     404: 'That number could not be found (SIP 404). Check it includes the country code.',
-    480: 'The call could not be connected (SIP 480 Temporarily Unavailable). Try again in a moment.',
+    480: 'The call could not be connected. Try again in a moment.',
     486: 'The number is busy.',
     487: '',
     603: 'The call was declined.',

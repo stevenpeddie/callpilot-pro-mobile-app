@@ -75,13 +75,10 @@ export default function ActiveCallScreen() {
     return () => clearInterval(t);
   }, [activeCall]);
 
-  // After a call ends, ask for the outcome; otherwise just leave this screen.
+  // When the call ends, go back to where it was made from.
   useEffect(() => {
     if (activeCall) return;
-    const ended = useCallStore.getState().lastEndedCall;
-    if (ended && Date.now() - ended.endedAt < 10000) {
-      router.replace('/call-outcome');
-    } else if (router.canGoBack()) router.back();
+    if (router.canGoBack()) router.back();
     else router.replace('/(tabs)/calls');
   }, [activeCall, router]);
 
