@@ -20,7 +20,8 @@ interface StoredSession {
 
 const secureStorage = {
   get: (key: string) => Platform.OS === 'web' ? AsyncStorage.getItem(key) : SecureStore.getItemAsync(key),
-  set: (key: string, value: string) => Platform.OS === 'web' ? AsyncStorage.setItem(key, value) : SecureStore.setItemAsync(key, value),
+  set: (key: string, value: string, options?: SecureStore.SecureStoreOptions) =>
+    Platform.OS === 'web' ? AsyncStorage.setItem(key, value) : SecureStore.setItemAsync(key, value, options),
   remove: (key: string) => Platform.OS === 'web' ? AsyncStorage.removeItem(key) : SecureStore.deleteItemAsync(key),
 };
 
@@ -39,7 +40,11 @@ async function persist(next: StoredSession) {
   const write = storageWrite.catch(() => undefined).then(async () => {
     if (generation !== sessionGeneration) return;
     // One encrypted record keeps tokens and their handset/business binding together.
-    await secureStorage.set(SESSION_KEY, JSON.stringify(next));
+    // A verified iPhone handset needs its session when CallKit answers on the lock screen.
+    const options = Platform.OS === 'ios' && next.deviceUid
+      ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+      : undefined;
+    await secureStorage.set(SESSION_KEY, JSON.stringify(next), options);
     if (generation === sessionGeneration) session = next;
   });
   storageWrite = write;

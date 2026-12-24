@@ -2,7 +2,7 @@ import { User } from '../types';
 import { BUSINESS_NUMBER, CONSULTANT_NAME, MOCK_OTP } from '../data/constants';
 import { ApiError, apiRequest, tokenStore } from './api';
 import { SERVICE_MODE, mockDelay } from './config';
-import { createMobileSession, usesNativeAndroidPush } from './mobileSession';
+import { createMobileSession, usesNativeCallPush } from './mobileSession';
 import { notificationService } from './notificationService';
 
 export interface LoginResult { otpRequired: boolean; }
@@ -19,7 +19,8 @@ const liveAuthService = {
     pendingChallenge = null;
     verifiedEmail = null;
     const data = await apiRequest<TokenResponse>('/token', {
-      method: 'POST', auth: false, body: { email, password, remember_me: true },
+      method: 'POST', auth: false, body: { email, password, remember_me: true,
+        ...(usesNativeCallPush ? { mobile_device: true } : {}) },
     });
     if (data.otp_required) {
       if (!data.otp_challenge) throw new Error('The server did not return a verification challenge. Start sign-in again.');
@@ -48,7 +49,7 @@ const liveAuthService = {
       verifiedEmail = email;
       pendingChallenge = null;
     }
-    if (usesNativeAndroidPush) await createMobileSession();
+    if (usesNativeCallPush) await createMobileSession();
   },
 
   async fetchSessionUser(): Promise<User> {

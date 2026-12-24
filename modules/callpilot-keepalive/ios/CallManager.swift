@@ -23,6 +23,7 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
   static let shared = CallManager()
 
   private struct CallInfo {
+    var invitation: [String: Any] = [:]
     var answered = false
     var connected = false
     /** Ended by the app itself: don't echo CallKit's end action back to JS. */
@@ -30,6 +31,8 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     var expiry: Timer?
   }
 
+  private var pendingAction: [String: Any]?
+  private var cancelled: [UUID: Date] = [:]
   private var registry: PKPushRegistry?
   private let provider: CXProvider
   private let controller = CXCallController()
@@ -71,6 +74,39 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
       registry.desiredPushTypes = [.voIP]
       self.registry = registry
     }
+  }
+
+  private static let businessKey = "callpilot.pushBusiness"
+  func configureSession(_ device: String, business: String) {
+    UserDefaults.standard.set(business.lowercased(), forKey: Self.businessKey)
+    Self.pushEnabled = true
+    start()
+  }
+  func clearSession() {
+    Self.pushEnabled = false
+    UserDefaults.standard.removeObject(forKey: Self.businessKey)
+    for uuid in Array(calls.keys) { finish(uuid, reason: .remoteEnded) }
+    pendingAction = nil
+    buffered = []
+    cancelled = [:]
+  }
+  func pendingInvitation() -> [String: Any]? {
+    pendingAction ?? calls.values.first?.invitation
+  }
+  func cancelPush(_ data: [AnyHashable: Any]) -> Bool {
+    guard data["kind"] as? String == "call_cancelled",
+      data["v"] as? String == "1",
+      let business = data["organization_uid"] as? String,
+      business.lowercased() == UserDefaults.standard.string(forKey: Self.businessKey),
+      let raw = data["call_uuid"] as? String, let uuid = UUID(uuidString: raw),
+      let sent = Self.parseDate(data["sent_at"] as? String),
+      abs(sent.timeIntervalSinceNow) <= 90 else { return false }
+    cancelled = cancelled.filter { $0.value > Date() }
+    if cancelled.count >= 100 { cancelled = [:] }
+    cancelled[uuid] = Date().addingTimeInterval(90)
+    if let info = calls[uuid], !info.connected { finish(uuid, reason: .answeredElsewhere) }
+    send("onCallCancelled", ["call_uuid": raw.lowercased()])
+    return true
   }
 
   // MARK: JS-facing API
@@ -149,6 +185,7 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
   private func finish(_ uuid: UUID, reason: CXCallEndedReason) {
     calls[uuid]?.expiry?.invalidate()
     calls[uuid] = nil
+    if pendingAction?["call_uuid"] as? String == uuid.uuidString.lowercased() { pendingAction = nil }
     provider.reportCall(with: uuid, endedAt: Date(), reason: reason)
   }
 
@@ -183,7 +220,11 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     let valid = parsed != nil
       && (data["kind"] as? String ?? "incoming_call") == "incoming_call"
       && Self.pushEnabled
-      && (expiresAt.map { $0 > Date() } ?? true)
+      && data["v"] as? String == "1"
+      && (data["organization_uid"] as? String)?.lowercased() == UserDefaults.standard.string(forKey: Self.businessKey)
+      && (expiresAt.map { $0 > Date() && $0.timeIntervalSinceNow <= 65 } ?? false)
+      && (Self.parseDate(data["sent_at"] as? String).map { abs($0.timeIntervalSinceNow) <= 90 } ?? false)
+      && !(cancelled[uuid].map { $0 > Date() } ?? false)
 
     let update = CXCallUpdate()
     update.remoteHandle = CXHandle(type: .generic, value: "CallPilot")
@@ -210,11 +251,14 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
         self.finish(uuid, reason: .unanswered)
         self.send("onCallAction", ["action": "timeout", "call_uuid": uuidString ?? ""])
       }
-      self.calls[uuid] = info
       var push: [String: Any] = [:]
       for key in ["call_uuid", "organization_uid", "sent_at", "expires_at"] {
         if let value = data[key] as? String { push[key] = value }
       }
+      push["action"] = "open"
+      info.invitation = push
+      self.calls[uuid] = info
+      self.pendingAction = push
       if let json = try? JSONSerialization.data(withJSONObject: push),
          let text = String(data: json, encoding: .utf8) {
         self.send("onCallPush", ["push": text])
@@ -235,6 +279,7 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     guard var info = calls[action.callUUID] else { return action.fail() }
     info.answered = true
     calls[action.callUUID] = info
+    pendingAction = info.invitation.merging(["action": "answer"]) { _, value in value }
     configureAudioSession()
     send("onCallAction", ["action": "answer", "call_uuid": action.callUUID.uuidString.lowercased()])
     action.fulfill()
@@ -245,6 +290,7 @@ final class CallManager: NSObject, PKPushRegistryDelegate, CXProviderDelegate {
     calls[action.callUUID]?.expiry?.invalidate()
     calls[action.callUUID] = nil
     if let info, !info.endingFromApp {
+      pendingAction = info.invitation.merging(["action": "decline", "call_active": info.connected]) { _, value in value }
       send("onCallAction", ["action": "end", "call_uuid": action.callUUID.uuidString.lowercased()])
     }
     action.fulfill()

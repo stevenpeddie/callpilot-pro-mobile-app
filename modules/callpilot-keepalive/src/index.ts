@@ -18,7 +18,7 @@ interface NativeKeepAlive {
 }
 
 let native: NativeKeepAlive | null = null;
-if (Platform.OS === 'android') {
+if (Platform.OS === 'android' || Platform.OS === 'ios') {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     native = require('expo-modules-core').requireNativeModule('CallPilotKeepAlive') as NativeKeepAlive;
@@ -88,7 +88,50 @@ interface NativeCallPushModule {
 }
 
 const candidate = native as unknown as NativeCallPushModule | null;
-const pushNative = candidate && typeof candidate.configureSession === 'function' ? candidate : null;
+interface IosCallModule {
+  configureSession(deviceUid: string, organizationUid: string): void;
+  clearSession(): void;
+  getPendingInvitation(): PendingNativeInvitation | null;
+  getPushToken(): Promise<string | null>;
+  getApnsEnvironment(): 'sandbox' | 'production';
+  updateCall(uuid: string, name: string, number: string, whatsapp: boolean): void;
+  answerCall(uuid: string): void;
+  callConnected(uuid: string): void;
+  endCall(uuid: string, reason: string): void;
+  addListener(name: string, callback: (value: Record<string, unknown>) => void): { remove(): void };
+}
+const ios = Platform.OS === 'ios' ? native as unknown as IosCallModule | null : null;
+const iosAdapter: NativeCallPushModule | null = ios ? {
+  configureSession: (deviceUid, organizationUid) => ios.configureSession(deviceUid, organizationUid),
+  clearSession: () => ios.clearSession(),
+  getPendingInvitation: () => ios.getPendingInvitation(),
+  clearInvitation: uid => ios.endCall(uid, 'remote'),
+  markCallActive: uid => ios.callConnected(uid),
+  endCall: uid => ios.endCall(uid, 'remote'),
+  getPushDiagnostics: () => ({ session_configured: true, notifications_enabled: true, full_screen_intent_allowed: true }),
+  addListener: ((event: string, callback: (value: never) => void) => {
+    if (event === 'onIncomingCallCancelled') return ios.addListener('onCallCancelled', value => callback(value as never));
+    const receive = (value: Record<string, unknown>) => {
+      if (value.action === 'mute' || value.action === 'dtmf') return;
+      let invitation: PendingNativeInvitation | null = null;
+      try { invitation = typeof value.push === 'string' ? JSON.parse(value.push) : ios.getPendingInvitation(); } catch { return; }
+      if (!invitation || typeof value.call_uuid === 'string' && value.call_uuid.toLowerCase() !== invitation.call_uuid.toLowerCase()) return;
+      const action = value.action === 'answer' ? 'answer' : value.action === 'end' ? 'decline' : 'open';
+      callback({ ...invitation, action } as never);
+    };
+    const push = ios.addListener('onCallPush', receive), action = ios.addListener('onCallAction', receive);
+    return { remove() { push.remove(); action.remove(); } };
+  }) as NativeCallPushModule['addListener'],
+} : null;
+const pushNative = Platform.OS === 'ios' ? iosAdapter : candidate && typeof candidate.configureSession === 'function' ? candidate : null;
+
+export const iosCallPush = {
+  token: () => ios?.getPushToken() ?? Promise.resolve(null),
+  environment: () => ios?.getApnsEnvironment() ?? 'production',
+  onToken: (callback: () => void) => ios?.addListener('onVoipToken', callback) ?? { remove() {} },
+  answer: (uid: string) => ios?.answerCall(uid),
+  update: (uid: string, name: string, number: string, whatsapp: boolean) => ios?.updateCall(uid, name, number, whatsapp),
+};
 
 export const nativeCallPush = {
   available: pushNative !== null && typeof pushNative.configureSession === 'function',
@@ -102,7 +145,7 @@ export const nativeCallPush = {
   clearInvitation(callUuid: string): void { pushNative?.clearInvitation(callUuid); },
   markCallActive(callUuid: string): void { pushNative?.markCallActive(callUuid); },
   endCall(callUuid: string): void { pushNative?.endCall(callUuid); },
-  getDiagnostics(): NativePushDiagnostics | null { return pushNative?.getPushDiagnostics() ?? null; },
+  getDiagnostics(): NativePushDiagnostics | null { return Platform.OS === 'ios' ? null : pushNative?.getPushDiagnostics() ?? null; },
   /** Android 14+: false when calls cannot ring over the lock screen. */
   fullScreenCallsAllowed(): boolean {
     try {

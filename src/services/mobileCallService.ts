@@ -1,12 +1,14 @@
 /** Server-push invitations are independent of a running React screen/SIP socket. */
 import { AppState, Platform } from 'react-native';
-import { nativeCallPush } from '../../modules/callpilot-keepalive/src';
+import { nativeCallPush, iosCallPush } from '../../modules/callpilot-keepalive/src';
 import { apiRequest, ApiError, tokenStore } from './api';
 import { parseMobilePush } from './mobileCallProtocol';
 
 export interface MobileCallInvitation {
   call_uuid: string;
   invitation_uid: string;
+  voice_call_uid?: string;
+  is_transfer?: boolean;
   organization_uid: string;
   state: 'pending' | 'connecting' | 'answered' | 'cancelled' | 'expired' | 'declined';
   expires_at: string;
@@ -44,7 +46,7 @@ class MobileCallService {
 
   start(listener: CallListener): void {
     this.listener = listener;
-    if (Platform.OS !== 'android' || !nativeCallPush.available || !tokenStore.isDeviceBound()) return;
+    if (!['android', 'ios'].includes(Platform.OS) || !nativeCallPush.available || !tokenStore.isDeviceBound()) return;
     this.subscription ??= nativeCallPush.addInviteListener((value) => { void this.receive(value); });
     // A cancellation push is a prompt to check the server now, instead of
     // waiting for the next poll. Server state decides whether to dismiss.
@@ -104,6 +106,7 @@ class MobileCallService {
     if (this.current && this.current.call_uuid !== call.call_uuid) return;
     const isNew = !this.current;
     this.current = call;
+    iosCallPush.update(call.call_uuid, call.caller.name || '', call.caller.number, call.channel === 'whatsapp');
     if (!this.mediaActive && live(call)) this.listener?.onInvitation(call);
     if (isNew) {
       // Stop a ringing/connecting invite even if networking disappears. The
@@ -171,6 +174,7 @@ class MobileCallService {
     const call = await apiRequest<MobileCallInvitation>(statePath(callUuid));
     if (!live(call) || !call.can_connect) throw new Error('This incoming call is no longer available.');
     this.adopt(call);
+    iosCallPush.answer(call.call_uuid);
     return call;
   }
 

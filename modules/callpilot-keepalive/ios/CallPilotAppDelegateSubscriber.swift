@@ -18,4 +18,14 @@ public class CallPilotAppDelegateSubscriber: ExpoAppDelegateSubscriber {
     }
     return true
   }
+  public func application(
+    _ application: UIApplication,
+    didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+    fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void
+  ) {
+    DispatchQueue.main.async {
+      let handled = CallManager.shared.cancelPush(userInfo)
+      completionHandler(handled ? .newData : .noData)
+    }
+  }
 }

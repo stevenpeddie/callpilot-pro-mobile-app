@@ -7,15 +7,15 @@ const ts = require('typescript');
 const test = require('node:test');
 const root = path.resolve(__dirname, '../src/services');
 const tick = () => new Promise(r => setImmediate(r));
-function runtime() {
-  const cache = new Map(), storage = new Map(), calls = [], nativeCalls = [];
+function runtime(platform = 'android') {
+  const cache = new Map(), storage = new Map(), calls = [], nativeCalls = [], secureWrites = [];
   let fetcher = async () => { throw new Error('No test response'); }, tokenListener;
   let permission = { granted: true, status: 'granted', canAskAgain: false }, permissionRequests = 0;
   const notifications = {
     AndroidImportance: { MAX: 5, HIGH: 4 }, setNotificationHandler() {},
     async setNotificationChannelAsync() {}, async getPermissionsAsync() { return permission; },
     async requestPermissionsAsync() { permissionRequests++; return permission; },
-    async getDevicePushTokenAsync() { return { type: 'android', data: 'native-fcm-test-device-token' }; },
+    async getDevicePushTokenAsync() { return { type: platform, data: 'native-device-token' }; },
     addPushTokenListener(cb) { tokenListener = cb; return { remove() { tokenListener = null; } }; },
     async scheduleNotificationAsync() {},
   };
@@ -29,11 +29,13 @@ function runtime() {
     const customRequire = name => {
       if (name === '@react-native-async-storage/async-storage' || name === 'expo-secure-store') return { __esModule: true, default: {
         getItem: async k => storage.get(k) ?? null, setItem: async (k,v) => storage.set(k,v), removeItem: async k => storage.delete(k),
-      }, getItemAsync: async k => storage.get(k) ?? null, setItemAsync: async (k,v) => storage.set(k,v), deleteItemAsync: async k => storage.delete(k) };
-      if (name === 'react-native') return { Platform: { OS: 'android' } };
+      }, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 3, getItemAsync: async k => storage.get(k) ?? null,
+        setItemAsync: async (key, value, options) => { secureWrites.push({ key, options }); storage.set(key, value); },
+        deleteItemAsync: async k => storage.delete(k) };
+      if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-constants') return { __esModule: true, default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' } };
       if (name === 'expo-notifications') return notifications;
-      if (name.includes('modules/callpilot-keepalive')) return { nativeCallPush: native };
+      if (name.includes('modules/callpilot-keepalive')) return { nativeCallPush: native, iosCallPush: { token: async () => 'apple-voip-token', environment: () => 'production', onToken: () => ({ remove() {} }) } };
       if (name === './config') return { SERVICE_MODE: 'live', mockDelay: async () => {} };
       if (name === '../data/constants') return { BUSINESS_NUMBER: '', CONSULTANT_NAME: 'Mock', MOCK_OTP: '123456' };
       if (name.startsWith('.')) return load(path.resolve(path.dirname(file), name));
@@ -43,13 +45,13 @@ function runtime() {
     wrapper(customRequire, module, module.exports, async (url, opts) => { const request = { url, path: new URL(url).pathname.replace('/api/v1',''), ...opts, body: opts.body ? JSON.parse(opts.body) : undefined }; calls.push(request); return fetcher(request); }, setTimeout, clearTimeout, AbortController, { env: {} });
     return module.exports;
   }
-  return { load, calls, nativeCalls, storage, onFetch: fn => { fetcher = fn; }, rotate: value => tokenListener?.({ type: 'android', data: value }), setPermission: value => { permission = value; }, permissionRequests: () => permissionRequests };
+  return { load, calls, nativeCalls, secureWrites, storage, onFetch: fn => { fetcher = fn; }, rotate: value => tokenListener?.({ type: 'android', data: value }), setPermission: value => { permission = value; }, permissionRequests: () => permissionRequests };
 }
 const response = (status, data) => ({ status, ok: status >= 200 && status < 300, text: async () => JSON.stringify(data), json: async () => data });
 test('OTP-bound mobile sessions, Firebase registration, offline restore and account isolation', async () => {
   const r = runtime(), api = r.load('api'), auth = r.load('authService').authService;
   r.onFetch(q => {
-    if (q.path === '/token') return response(200, { otp_required: true, otp_challenge: 'challenge-uid' });
+    if (q.path === '/token') { assert.equal(q.body.mobile_device, true); return response(200, { otp_required: true, otp_challenge: 'challenge-uid' }); }
     if (q.path === '/token/verify-otp') { assert.deepEqual(q.body, { otp_challenge: 'challenge-uid', otp_code: '123456' }); return response(200, { access: 'otp-access', refresh: 'otp-refresh' }); }
     if (q.path === '/jigsaw/overview/') return response(200, { organization: { uid: 'business-uid' } });
     if (q.path === '/jigsaw/auth/device/') { assert.equal(q.headers['X-Organization-Id'], 'business-uid'); assert.equal(q.body.platform, 'android'); return response(201, { device: { uid: 'handset-uid' }, access: 'bound-access', refresh: 'bound-refresh' }); }
@@ -76,7 +78,7 @@ test('OTP-bound mobile sessions, Firebase registration, offline restore and acco
   r.onFetch(() => { throw new Error('Network offline'); });
   assert.equal((await auth.restoreSession()).email, user.email); assert.equal(api.tokenStore.isDeviceBound(), true);
   const push = r.load('notificationService').notificationService;
-  r.onFetch(q => { assert.equal(q.path, '/jigsaw/devices/handset-uid/native-push/'); assert.equal(q.body.fcm_token, 'native-fcm-test-device-token'); return response(200, { fcm_registered: true }); });
+  r.onFetch(q => { assert.equal(q.path, '/jigsaw/devices/handset-uid/native-push/'); assert.equal(q.body.fcm_token, 'native-device-token'); return response(200, { fcm_registered: true }); });
   assert.equal((await push.registerRemotePush()).ready, true); assert.deepEqual(r.nativeCalls.at(-1), ['configure','handset-uid','business-uid']);
   r.onFetch(q => { assert.equal(q.body.fcm_token, 'rotated-native-token'); return response(200, { fcm_registered: true }); });
   r.rotate('rotated-native-token'); await tick(); await tick();
@@ -92,6 +94,33 @@ test('OTP-bound mobile sessions, Firebase registration, offline restore and acco
 
 });
 
+
+test('iPhone sign-in enrolls the verified session and registers PushKit without alert permission', async () => {
+  const r = runtime('ios'), auth = r.load('authService').authService;
+  r.setPermission({ granted: false, status: 'denied', canAskAgain: false });
+  r.onFetch(q => {
+    if (q.path === '/token') {
+      assert.equal(q.body.mobile_device, true);
+      return response(200, { otp_required: true, otp_challenge: 'challenge-uid' });
+    }
+    if (q.path === '/token/verify-otp') return response(200, { access: 'otp-access', refresh: 'otp-refresh' });
+    if (q.path === '/jigsaw/overview/') return response(200, { organization: { uid: 'business' } });
+    if (q.path === '/jigsaw/auth/device/') {
+      assert.equal(q.body.platform, 'ios');
+      return response(201, { device: { uid: 'handset' }, access: 'bound-access', refresh: 'bound-refresh' });
+    }
+    assert.equal(q.path, '/jigsaw/devices/handset/native-push/');
+    assert.equal(q.headers.Authorization, 'Bearer bound-access');
+    assert.deepEqual(q.body, { apns_token: '', voip_token: 'apple-voip-token', environment: 'production' });
+    return response(200, { voip_registered: true, apns_registered: false });
+  });
+  assert.equal((await auth.login('owner@example.test', 'fixture')).otpRequired, true);
+  await auth.verifyOtp('owner@example.test', '123456');
+  assert.equal((await r.load('notificationService').notificationService.registerRemotePush()).ready, true);
+  assert.equal(r.permissionRequests(), 0);
+  assert.equal(r.secureWrites[0].options, undefined);
+  assert.equal(r.secureWrites.at(-1).options.keychainAccessible, 3);
+});
 
 test('notification permission changes recover without repeated denied prompts', async () => {
   const r = runtime(), { tokenStore } = r.load('api');
@@ -149,9 +178,10 @@ test('missing main voice line or phone access leaves the number unavailable', as
 
 
 test('password-only legacy sign-in never silently creates native device access', async () => {
-  const r = runtime(), api = r.load('api'), auth = r.load('authService').authService;
+  const r = runtime('web'), api = r.load('api'), auth = r.load('authService').authService;
   r.onFetch(q => {
     assert.equal(q.path, '/token');
+    assert.equal(q.body.mobile_device, undefined);
     return response(200, { otp_required: false, access: 'password-access', refresh: 'password-refresh' });
   });
   assert.equal((await auth.login('owner@example.test', 'fixture')).otpRequired, false);

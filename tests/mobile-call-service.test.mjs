@@ -87,7 +87,7 @@ function createHarness() {
         return { remove: () => { appStateReceiver = undefined; } };
       } },
     },
-    '../../modules/callpilot-keepalive/src': { nativeCallPush },
+    '../../modules/callpilot-keepalive/src': { nativeCallPush, iosCallPush: { update() {}, answer() {} } },
     './api': { apiRequest, ApiError, tokenStore },
     './mobileCallProtocol': { parseMobilePush: (value) => parseMobilePush(value, clock.now) },
   };
