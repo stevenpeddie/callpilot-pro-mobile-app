@@ -112,6 +112,8 @@ interface TelnyxClient {
   ): void;
   connect(): Promise<void>;
   disconnect(): void | Promise<void>;
+  /** False when the socket is closed, or has carried no traffic for maxIdleMs. */
+  isFresh?(maxIdleMs?: number): boolean;
   newCall(options: {
     destinationNumber: string;
     audio?: boolean;
@@ -377,7 +379,7 @@ class NativeVoipService implements VoipEngine {
     }
     if (!this.appStateSub) {
       this.appStateSub = AppState.addEventListener('change', (state) => {
-        if (state === 'active') this.ensureOnline();
+        if (state === 'active') this.ensureOnline(30000);
       });
     }
   }
@@ -389,11 +391,15 @@ class NativeVoipService implements VoipEngine {
     this.appStateSub = null;
   }
 
-  /** Reconnects only when the line is down and nothing is in progress. */
-  private ensureOnline() {
+  /**
+   * Reconnects only when the line is down and nothing is in progress. iOS can
+   * drop the socket while the app is asleep without telling it, so the app says
+   * Online but never rings. A silent line is therefore treated as down.
+   */
+  private ensureOnline(maxIdleMs = 120000) {
     if (this.stopped || this.connecting || this.reconnectTimer) return;
     if (this.currentCall || this.incomingCall) return;
-    if (!this.clientReady || !this.client) void this.connect();
+    if (!this.clientReady || !this.client || this.client.isFresh?.(maxIdleMs) === false) void this.connect();
   }
 
   setListener(listener: VoipListener | null) {

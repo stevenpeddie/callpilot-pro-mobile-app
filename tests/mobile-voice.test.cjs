@@ -27,6 +27,7 @@ function compile(file, mocks) {
 function fixture({ platform = 'android', pushReady = true } = {}) {
   const clients = [];
   const requests = [];
+  const appState = {};
   let onConnectRequest = async () => ({ state: 'connecting' });
   class ApiError extends Error { constructor(status) { super('Fixture provider error'); this.status = status; } }
   class Call {
@@ -36,7 +37,8 @@ function fixture({ platform = 'android', pushReady = true } = {}) {
     hangup() { this.ended++; }
   }
   class Client {
-    constructor() { this.handlers = {}; clients.push(this); }
+    constructor() { this.handlers = {}; this.idleMs = 0; clients.push(this); }
+    isFresh(maxIdleMs) { return this.idleMs < maxIdleMs; }
     on(name, callback) { this.handlers[name] = callback; }
     async connect() { this.handlers['telnyx.client.ready'](); }
     disconnect() {}
@@ -63,7 +65,7 @@ function fixture({ platform = 'android', pushReady = true } = {}) {
   const lineStatus = compile('src/utils/lineStatus.ts', {});
   const exported = compile('src/services/voipService.ts', {
     'expo-constants': { __esModule: true, default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' } },
-    'react-native': { Platform: { OS: platform }, AppState: { addEventListener: () => ({ remove() {} }) },
+    'react-native': { Platform: { OS: platform }, AppState: { addEventListener: (_event, handler) => { appState.change = handler; return { remove() {} }; } },
       PermissionsAndroid: { request: async () => 'granted', PERMISSIONS: { RECORD_AUDIO: 'audio' }, RESULTS: { GRANTED: 'granted' } } },
     '../../modules/callpilot-keepalive/src': { keepAlive: { start() {}, stop() {}, stopRinging() {}, startRinging: () => true } },
     './api': api, './config': { SERVICE_MODE: 'live' }, './mobileCallProtocol': protocol,
@@ -74,7 +76,7 @@ function fixture({ platform = 'android', pushReady = true } = {}) {
     '@telnyx/react-native-voice-sdk': { TelnyxRTC: Client },
     'react-native-incall-manager': { default: { start() {}, stop() {}, setForceSpeakerphoneOn() {} } },
   });
-  return { service: exported.nativeVoipService, clients, requests, ApiError,
+  return { service: exported.nativeVoipService, clients, requests, ApiError, appState,
     setConnect: (handler) => { onConnectRequest = handler; },
     invitation: { call_uuid: callId, invitation_uid: invitationId, expires_at: new Date(Date.now() + 10000).toISOString() } };
 }
@@ -142,5 +144,29 @@ test('an uncertain connect result waits for the same leg without redialing', asy
     await answer;
     assert.equal(call.answered, 1);
     assert.equal(f.requests.filter((request) => request.url.endsWith('/connect/')).length, 1);
+  } finally { await f.service.disconnect(); }
+});
+
+test('opening the app replaces a line that died while it was asleep', async () => {
+  const f = fixture({ platform: 'ios', pushReady: false });
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+  try {
+    await f.service.connect();
+    f.appState.change('active');
+    await settle();
+    assert.equal(f.clients.length, 1, 'a working line is left alone');
+
+    f.clients[0].idleMs = 60000;
+    assert.equal(f.service.isOnline, true, 'the dead line still claims to be online');
+    f.appState.change('active');
+    await settle();
+    assert.equal(f.clients.length, 2, 'the dead line is replaced');
+
+    const call = f.clients[1].invite([]);
+    f.clients[1].idleMs = 60000;
+    f.appState.change('active');
+    await settle();
+    assert.equal(call.ended, 0);
+    assert.equal(f.clients.length, 2, 'a ringing call is never interrupted');
   } finally { await f.service.disconnect(); }
 });
