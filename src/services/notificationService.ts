@@ -60,12 +60,13 @@ async function registerToken(token: string, expectedGeneration: number): Promise
   nativeCallPush.configureSession(binding.deviceUid, binding.organizationUid);
   try {
     const voip = Platform.OS === 'ios' ? await iosCallPush.token() : null;
+    if (generation !== expectedGeneration || !sameSession(binding)) return { ready: false, detail: 'The mobile session changed.' };
     if (Platform.OS === 'ios' && !voip) throw new Error('iPhone call push token is not available yet. Check the signed build and Apple push capability.');
     const result = await apiRequest<{ fcm_registered?: boolean; voip_registered?: boolean; apns_registered?: boolean }>(`/jigsaw/devices/${encodeURIComponent(binding.deviceUid)}/native-push/`, {
       method: 'POST', body: Platform.OS === 'ios' ? { apns_token: token, voip_token: voip, environment: iosCallPush.environment() } : { fcm_token: token },
     });
     if (generation !== expectedGeneration || !sameSession(binding)) return { ready: false, detail: 'The mobile session changed during push registration.' };
-    if (Platform.OS === 'ios' ? !result.voip_registered || !result.apns_registered : !result.fcm_registered) throw new Error('The server did not confirm this phone’s incoming call registration.');
+    if (Platform.OS === 'ios' ? !result.voip_registered : !result.fcm_registered) throw new Error('The server did not confirm this phone’s incoming call registration.');
     return { ready: true };
   } catch (error) {
     if (generation === expectedGeneration && (!tokenStore.hasSession() || error instanceof ApiError && [401, 403].includes(error.status))) nativeCallPush.clearSession();
@@ -81,7 +82,7 @@ export const notificationService = {
 
   getRemotePushStatus(): RemotePushStatus { return currentStatus; },
 
-  /** Native FCM token, not an ExponentPushToken. Call again after sign-in/resume. */
+  /** Register PushKit/APNs on iPhone or FCM on Android after sign-in and resume. */
   registerRemotePush(): Promise<RemotePushStatus> {
     if (!usesNativeCallPush || SERVICE_MODE !== 'live') return Promise.resolve({ ready: false, detail: 'Incoming call push requires an installed native build.' });
     if (registrationPromise) return registrationPromise;
@@ -92,7 +93,8 @@ export const notificationService = {
       const permission = await Notifications.getPermissionsAsync();
       // Settings can change while the app is closed. Recheck the OS instead of
       // trusting a cached denied result, and never repeatedly prompt on resume.
-      if (!permission.granted && (permission.status === 'denied' || !(await notificationService.ensureReady()))) return { ready: false, detail: 'Allow CallPilot notifications in your phone settings to receive incoming call alerts.' };
+      const alertsAllowed = permission.granted || (permission.status !== 'denied' && await notificationService.ensureReady());
+      if (!alertsAllowed && Platform.OS === 'android') return { ready: false, detail: 'Allow CallPilot notifications in your phone settings to receive incoming call alerts.' };
       try {
         if (!tokenListener) {
           tokenListener = Notifications.addPushTokenListener((value) => {
@@ -104,6 +106,7 @@ export const notificationService = {
           });
         }
         if (Platform.OS === 'ios' && !voipListener) voipListener = iosCallPush.onToken(() => { void notificationService.registerRemotePush(); });
+        if (!alertsAllowed && Platform.OS === 'ios') return await registerToken('', expectedGeneration);
         const token = await Notifications.getDevicePushTokenAsync();
         if (token.type !== Platform.OS || typeof token.data !== 'string' || !token.data) throw new Error(Platform.OS === 'ios' ? 'Apple did not return a device notification token. Check the signed build’s push capability.' : 'Firebase did not return an Android device token. Check this build’s Firebase configuration.');
         if (generation !== expectedGeneration) return { ready: false, detail: 'The mobile session changed.' };

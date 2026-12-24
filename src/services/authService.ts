@@ -19,7 +19,8 @@ const liveAuthService = {
     pendingChallenge = null;
     verifiedEmail = null;
     const data = await apiRequest<TokenResponse>('/token', {
-      method: 'POST', auth: false, body: { email, password, remember_me: true },
+      method: 'POST', auth: false, body: { email, password, remember_me: true,
+        ...(usesNativeCallPush ? { mobile_device: true } : {}) },
     });
     if (data.otp_required) {
       if (!data.otp_challenge) throw new Error('The server did not return a verification challenge. Start sign-in again.');

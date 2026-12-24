@@ -498,7 +498,7 @@ class NativeVoipService implements VoipEngine {
           } catch {}
           return;
         }
-        // Device-bound Android legs are dialled only after the user answers a
+        // Device-bound native legs are dialled only after the user answers a
         // particular authenticated server invitation. Never accept an
         // unrelated next SIP invite, even if it arrives during that request.
         // An iPhone that is not registered for call push is still rung directly by

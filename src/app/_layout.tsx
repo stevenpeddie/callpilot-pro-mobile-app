@@ -99,7 +99,7 @@ export default function RootLayout() {
   }, [signedIn]);
 
   useEffect(() => {
-    if (!signedIn || Platform.OS !== 'android' || usesWebVoipEngine) return;
+    if (!signedIn || Platform.OS === 'web' || usesWebVoipEngine) return;
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       void notificationService.registerRemotePush().then((status) => {
@@ -110,7 +110,7 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, [signedIn]);
 
-  // Native FCM handles cold-start ringing. The signed-in UI connects signaling
+  // Native push handles cold-start ringing. The signed-in UI connects signaling
   // and registers this handset for server push; screen removal is not logout.
   const wasSignedIn = useRef(false);
   useEffect(() => {

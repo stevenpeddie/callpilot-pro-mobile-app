@@ -2,8 +2,6 @@ import Constants, { ExecutionEnvironment } from 'expo-constants';
 import { Platform } from 'react-native';
 import { apiRequest, tokenStore } from './api';
 
-export const usesNativeAndroidPush = Platform.OS === 'android'
-  && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 export const usesNativeCallPush = (Platform.OS === 'android' || Platform.OS === 'ios')
   && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 
