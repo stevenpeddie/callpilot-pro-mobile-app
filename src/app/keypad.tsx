@@ -17,10 +17,9 @@ import { ACCENT, colors, fontFamily, spacing } from '../theme';
 import { contactCategoryLabel } from '../types';
 import { formatUk, isDiallable } from '../utils/formatPhone';
 import { formatDuration } from '../utils/formatTime';
-import { lineStatusText } from '../utils/lineStatus';
 import { feedback } from '../services/feedback';
 import { ConnectionStatusBar } from '../components/calls/ConnectionStatusBar';
-import { useConnectionKind } from '../hooks/useConnectionStatus';
+import { LineStatusBar } from '../components/calls/LineStatusBar';
 
 export default function KeypadScreen() {
   const businessNumber = useAuthStore((s) => s.user?.businessNumber);
@@ -29,14 +28,9 @@ export default function KeypadScreen() {
   const deleteDigit = useCallStore((s) => s.deleteDigit);
   const clearDialedNumber = useCallStore((s) => s.clearDialedNumber);
   const voipStatus = useCallStore((s) => s.voipStatus);
-  const voipDetail = useCallStore((s) => s.voipDetail);
   const activeCall = useCallStore((s) => s.activeCall);
   const callPhase = useCallStore((s) => s.callPhase);
   const isLiveCall = useCallStore((s) => s.isLiveCall);
-
-  // Plain-English status only; raw provider errors are never shown.
-  const networkKind = useConnectionKind();
-  const lineIssue = voipStatus === 'unavailable' ? null : lineStatusText(voipStatus, voipDetail);
 
   const { data: contacts } = useContacts();
   const { startCall } = useCommunications();
@@ -103,6 +97,7 @@ export default function KeypadScreen() {
     >
       <View style={styles.body}>
         <ConnectionStatusBar />
+        <LineStatusBar />
         <View style={styles.display}>
           <AppText style={styles.number} numberOfLines={1} adjustsFontSizeToFit>
             {dialedNumber ? formatUk(dialedNumber) : ' '}
@@ -120,11 +115,6 @@ export default function KeypadScreen() {
               {status.label}
             </AppText>
           </View>
-          {lineIssue && networkKind !== 'offline' && dialState === 'idle' ? (
-            <AppText variant="caption" style={styles.lineIssue}>
-              {lineIssue}
-            </AppText>
-          ) : null}
         </View>
 
         <DialPad onDigit={appendDigit} onLongZero={() => appendDigit('+')} />
@@ -162,9 +152,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: spacing.xl,
     gap: spacing.sm,
-  },
-  lineIssue: {
-    marginTop: spacing.xs,
   },
   display: {
     alignItems: 'center',

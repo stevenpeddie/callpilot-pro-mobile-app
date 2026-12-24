@@ -13,6 +13,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { ConnectionStatusBar } from '../../components/calls/ConnectionStatusBar';
+import { LineStatusBar } from '../../components/calls/LineStatusBar';
 import { LockScreenCallsPrompt } from '../../components/calls/LockScreenCallsPrompt';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
@@ -248,6 +249,7 @@ export default function CallsScreen() {
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
         <ConnectionStatusBar />
+        <LineStatusBar />
         <LockScreenCallsPrompt />
         <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_FILL} />
       </View>
