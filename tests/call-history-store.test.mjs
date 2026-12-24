@@ -24,7 +24,8 @@ function harness({ cached = null } = {}) {
   const stubs = {
     zustand: require('zustand'),
     'react-native': { Alert: {}, AppState: {}, Platform: { OS: 'ios' } },
-    '../services/callService': { callService: { getCalls: (o = 0) => defer('calls', o), getVoicemails: () => defer('voicemails') } },
+    '../services/callService': { callService: { getCalls: (o = 0) => defer('calls', o), getVoicemails: () => defer('voicemails'),
+      deleteCalls: (id, scope) => defer('delete', `${id}:${scope}`) } },
     '../services/callHistoryCache': { callHistoryCache: {
       read: async () => cached, write: async (calls) => { log.written.push(calls); }, clear: async () => { log.cleared += 1; } } },
     '../services/voipService': { usesWebVoipEngine: false, nativeVoipService: {}, voipSupported: true },
@@ -113,4 +114,29 @@ test('a response that arrives after sign-out is ignored', async () => {
   assert.equal(store.getState().calls.length, 0);
   assert.equal(log.written.length, 0);
   assert.equal(log.cleared, 1);
+});
+
+test('deleted calls leave the list, the saved copy and the paging position', async () => {
+  const { store, pending, log } = harness();
+  const loading = store.getState().load();
+  await flush();
+  pending('calls')[0].resolve({ calls: range(50, 1), contacts: {}, next: 50 });
+  pending('voicemails')[0].resolve([]);
+  await loading;
+  const deleting = store.getState().deleteCalls('c9', 'number');
+  pending('delete')[0].resolve(['c9', 'c4']);
+  await deleting;
+  assert.equal(pending('delete')[0].offset, 'c9:number');
+  assert.ok(!ids(store).includes('c9') && !ids(store).includes('c4'));
+  assert.equal(store.getState().nextCallsOffset, 48);
+  assert.equal(log.written.at(-1).length, 48);
+});
+
+test('a refused delete keeps the call', async () => {
+  const { store, pending } = harness();
+  store.setState({ calls: range(3, 1), status: 'ready' });
+  const deleting = store.getState().deleteCalls('c2', 'call');
+  pending('delete')[0].reject(new Error('Only an owner or administrator can delete calls.'));
+  await assert.rejects(deleting, /owner/);
+  assert.equal(ids(store).length, 3);
 });

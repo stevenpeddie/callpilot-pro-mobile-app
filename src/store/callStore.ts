@@ -114,6 +114,8 @@ interface CallState {
   /** Shows the saved calls, then refreshes the newest page in the background. */
   load: () => Promise<void>;
   loadMoreCalls: () => Promise<void>;
+  /** Owners and administrators: removes one call, or every call with its number, for everyone. */
+  deleteCalls: (callId: string, scope: 'call' | 'number') => Promise<void>;
   /** Forgets this account's call history, in memory and on the phone. */
   resetHistory: () => void;
   markVoicemailRead: (id: string) => void;
@@ -376,6 +378,20 @@ export const useCallStore = create<CallState>((set, get) => {
       } finally {
         if (generation === historyGeneration) set({ loadingMoreCalls: false });
       }
+    },
+
+    deleteCalls: async (callId, scope) => {
+      const generation = historyGeneration;
+      const gone = new Set(await callService.deleteCalls(callId, scope));
+      if (generation !== historyGeneration) return;
+      const calls = get().calls.filter((call) => !gone.has(call.id));
+      const removed = get().calls.length - calls.length;
+      const next = get().nextCallsOffset;
+      // The server's list is shorter now, so the next page starts earlier.
+      set({ calls, nextCallsOffset: next === null ? null : Math.max(0, next - removed) });
+      if (calls.length) await callHistoryCache.write(calls, get().callContacts);
+      else await callHistoryCache.clear();
+      void get().load(); // voicemails left on those calls go too
     },
 
     resetHistory: () => {
