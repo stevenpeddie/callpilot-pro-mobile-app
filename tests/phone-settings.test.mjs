@@ -20,10 +20,12 @@ const load = (apiRequest) => {
 };
 const plain = (v) => JSON.parse(JSON.stringify(v));
 
-test('only switches the server really has are shown', async () => {
+test('only real on / off values are used; a failed read says why', async () => {
   assert.deepEqual(plain(await load(async () => ({ record_calls: true, sms_fallback: 'yes', other: true })).get()), { record_calls: true });
-  assert.deepEqual(plain(await load(async () => { throw new ApiError(404); }).get()), {});
-  await assert.rejects(load(async () => { throw new ApiError(500); }).get());
+  await assert.rejects(load(async () => { throw new ApiError(404); }).get(), /server is updated/);
+  await assert.rejects(load(async () => { throw new ApiError(403, 'Device not registered.'); }).get(), /Device not registered/);
+  await assert.rejects(load(async () => { throw new ApiError(500, 'trace'); }).get(), /Could not load\. Try again/);
+  await assert.rejects(load(async () => { throw new TypeError('Network request failed'); }).get(), /Check your connection/);
 });
 
 test('a switch is saved only when the server confirms it', async () => {

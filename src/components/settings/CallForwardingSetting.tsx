@@ -101,6 +101,12 @@ export function CallForwardingSetting() {
     else setEditing(true);
   };
 
+  /** The number can be changed while forwarding is off; that never switches it on. */
+  const saveNumber = () => {
+    if (!isE164(normalizeForwardingNumber(number))) setError(NUMBER_ERROR);
+    else void save(enabled);
+  };
+
   /** Closing without saving puts back what the server holds. */
   const cancel = () => {
     setEditing(false);
@@ -130,8 +136,10 @@ export function CallForwardingSetting() {
         divider={false}
         on={enabled}
         onToggle={toggle}
+        loading={!saved}
+        disabled={saving}
       />
-      {saved && enabled ? (
+      {saved ? (
         <SettingsRow
           title="Mobile Number"
           value={saved.number ? formatPhone(saved.number) : 'Add'}
@@ -169,7 +177,7 @@ export function CallForwardingSetting() {
             compact
             loading={saving}
             disabled={saving || !dirty}
-            onPress={() => void save(true)}
+            onPress={saveNumber}
             style={styles.action}
           />
         </View>

@@ -4,8 +4,8 @@ import { SERVICE_MODE, mockDelay } from './config';
 /**
  * The signed-in user's own call switches in the selected business
  * (GET / PATCH M preferences/, shared with appearance, sounds and haptics).
- * The app shows only the switches the server returns, so a switch can never
- * appear before it really does something.
+ * A switch works only when the server returns a real on / off value for it, so
+ * the app never shows a default the server did not confirm.
  */
 export type PhoneSettingKey =
   | 'record_calls'
@@ -33,6 +33,15 @@ export function toPhoneSettings(data: unknown): PhoneSettings {
   return settings;
 }
 
+/** Why a Settings section could not be read, in words the user can act on. */
+export function settingsLoadError(error: unknown): string {
+  if (!(error instanceof ApiError)) return 'Could not load. Check your connection.';
+  if (error.status === 404) return 'Not available until the CallPilot server is updated.';
+  if (error.status === 401) return 'Your session has ended. Sign in again.';
+  if (error.status === 403) return error.message || 'This phone does not have access to the selected business.';
+  return 'Could not load. Try again.';
+}
+
 export interface SavedPhoneSettings {
   settings: PhoneSettings;
   /**
@@ -47,9 +56,7 @@ const liveService = {
     try {
       return toPhoneSettings(await apiRequest<unknown>(PATH));
     } catch (error) {
-      // Server without these switches yet: show none.
-      if (error instanceof ApiError && (error.status === 404 || error.status === 403)) return {};
-      throw error;
+      throw new Error(settingsLoadError(error));
     }
   },
   /** Resolves with the server's copy; rejects unless the server confirms the change. */

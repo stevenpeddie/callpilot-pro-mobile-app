@@ -6,6 +6,7 @@ import { colors } from '../../theme';
 interface SlimSwitchProps {
   value: boolean;
   onToggle: () => void;
+  disabled?: boolean;
   accessibilityLabel: string;
 }
 
@@ -16,14 +17,15 @@ const WIDTH = 40;
  * The switch in the Go-Live Settings design: slim track, round teal thumb.
  * Drawn here because each phone's own switch has a different size and colour.
  */
-export function SlimSwitch({ value, onToggle, accessibilityLabel }: SlimSwitchProps) {
+export function SlimSwitch({ value, onToggle, disabled = false, accessibilityLabel }: SlimSwitchProps) {
   const x = useDerivedValue(() => withTiming(value ? WIDTH - HEIGHT : 0, { duration: 120 }), [value]);
   const slide = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
   return (
     <Pressable
       accessibilityRole="switch"
       accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ checked: value }}
+      accessibilityState={{ checked: value, disabled }}
+      disabled={disabled}
       aria-checked={value}
       onPress={onToggle}
       hitSlop={12}

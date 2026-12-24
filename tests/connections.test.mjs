@@ -24,11 +24,9 @@ test('only connections the server offers are shown', async () => {
   await assert.rejects(load(async () => { throw new ApiError(500); }).list());
 });
 
-test('the standard list shows until the server has the address', async () => {
+test('no cards are invented when the server has no list', async () => {
   const service = load(async () => { throw new ApiError(404); });
-  const rows = plain(await service.list());
-  assert.equal(rows.length, 12);
-  assert.ok(rows.every((row) => row.state === 'available' && row.key !== 'tiktok'));
+  await assert.rejects(service.list());
   await assert.rejects(service.connect('gmail'), (error) => error.constructor.name === 'ConnectionNotReadyError');
 });
 

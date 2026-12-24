@@ -33,6 +33,8 @@ export interface Contact {
   /** Main social media page. */
   socialUrl?: string;
   address?: { street?: string; city?: string; postcode?: string; country?: string };
+  /** The contact's saved note. */
+  note?: string;
   /** 'pending' = saved in CallPilot, goes to the CRM / ATS in the daily update. */
   atsSync?: 'pending' | 'failed';
   /** Why the CRM / ATS update failed; the edit itself is still saved. */

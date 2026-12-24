@@ -22,7 +22,12 @@ export async function pullPreferences(): Promise<Preferences | undefined> {
   }
 }
 
-export function pushPreferences(patch: Partial<Pick<Preferences, 'appearance' | 'sounds' | 'haptics'>>): void {
-  if (SERVICE_MODE !== 'live') return;
-  void mobileApi.updatePreferences(patch).catch(() => undefined);
+/** Saves run one at a time, so quick changes reach the server in order. */
+let pushes: Promise<void> = Promise.resolve();
+
+/** Settles when the server has answered; never rejects. */
+export function pushPreferences(patch: Partial<Pick<Preferences, 'appearance' | 'sounds' | 'haptics'>>): Promise<void> {
+  if (SERVICE_MODE !== 'live') return Promise.resolve();
+  pushes = pushes.then(() => mobileApi.updatePreferences(patch)).then(() => undefined, () => undefined);
+  return pushes;
 }
