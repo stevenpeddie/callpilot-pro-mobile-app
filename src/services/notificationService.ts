@@ -1,9 +1,9 @@
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
-import { nativeCallPush } from '../../modules/callpilot-keepalive/src';
+import { nativeCallPush, iosCallPush } from '../../modules/callpilot-keepalive/src';
 import { ApiError, apiRequest, tokenStore } from './api';
-import { usesNativeAndroidPush } from './mobileSession';
+import { usesNativeCallPush } from './mobileSession';
 import { SERVICE_MODE } from './config';
 
 const supported = Platform.OS !== 'web';
@@ -15,6 +15,7 @@ if (supported) {
 
 let prepared: Promise<boolean> | null = null;
 let tokenListener: { remove(): void } | null = null;
+let voipListener: { remove(): void } | null = null;
 let registrationPromise: Promise<RemotePushStatus> | null = null;
 let generation = 0;
 let currentStatus: RemotePushStatus = { ready: false, detail: 'Mobile push has not been registered.' };
@@ -58,11 +59,14 @@ async function registerToken(token: string, expectedGeneration: number): Promise
   // Establish nonsecret native identity before the server can target this phone.
   nativeCallPush.configureSession(binding.deviceUid, binding.organizationUid);
   try {
-    const result = await apiRequest<{ fcm_registered?: boolean }>(`/jigsaw/devices/${encodeURIComponent(binding.deviceUid)}/native-push/`, {
-      method: 'POST', body: { fcm_token: token },
+    const voip = Platform.OS === 'ios' ? await iosCallPush.token() : null;
+    if (generation !== expectedGeneration || !sameSession(binding)) return { ready: false, detail: 'The mobile session changed.' };
+    if (Platform.OS === 'ios' && !voip) throw new Error('iPhone call push token is not available yet. Check the signed build and Apple push capability.');
+    const result = await apiRequest<{ fcm_registered?: boolean; voip_registered?: boolean; apns_registered?: boolean }>(`/jigsaw/devices/${encodeURIComponent(binding.deviceUid)}/native-push/`, {
+      method: 'POST', body: Platform.OS === 'ios' ? { apns_token: token, voip_token: voip, environment: iosCallPush.environment() } : { fcm_token: token },
     });
     if (generation !== expectedGeneration || !sameSession(binding)) return { ready: false, detail: 'The mobile session changed during push registration.' };
-    if (!result.fcm_registered) throw new Error('The server did not confirm this phone\'s Firebase registration.');
+    if (Platform.OS === 'ios' ? !result.voip_registered : !result.fcm_registered) throw new Error('The server did not confirm this phone’s incoming call registration.');
     return { ready: true };
   } catch (error) {
     if (generation === expectedGeneration && (!tokenStore.hasSession() || error instanceof ApiError && [401, 403].includes(error.status))) nativeCallPush.clearSession();
@@ -78,9 +82,9 @@ export const notificationService = {
 
   getRemotePushStatus(): RemotePushStatus { return currentStatus; },
 
-  /** Native FCM token, not an ExponentPushToken. Call again after sign-in/resume. */
+  /** Register PushKit/APNs on iPhone or FCM on Android after sign-in and resume. */
   registerRemotePush(): Promise<RemotePushStatus> {
-    if (!usesNativeAndroidPush || SERVICE_MODE !== 'live') return Promise.resolve({ ready: false, detail: 'Android native push requires an installed native build.' });
+    if (!usesNativeCallPush || SERVICE_MODE !== 'live') return Promise.resolve({ ready: false, detail: 'Incoming call push requires an installed native build.' });
     if (registrationPromise) return registrationPromise;
     const expectedGeneration = generation;
     const pending = (async () => {
@@ -89,19 +93,22 @@ export const notificationService = {
       const permission = await Notifications.getPermissionsAsync();
       // Settings can change while the app is closed. Recheck the OS instead of
       // trusting a cached denied result, and never repeatedly prompt on resume.
-      if (!permission.granted && (permission.status === 'denied' || !(await notificationService.ensureReady()))) return { ready: false, detail: 'Allow CallPilot notifications in Android settings to receive incoming call alerts.' };
+      const alertsAllowed = permission.granted || (permission.status !== 'denied' && await notificationService.ensureReady());
+      if (!alertsAllowed && Platform.OS === 'android') return { ready: false, detail: 'Allow CallPilot notifications in your phone settings to receive incoming call alerts.' };
       try {
         if (!tokenListener) {
           tokenListener = Notifications.addPushTokenListener((value) => {
-            if (value.type !== 'android' || typeof value.data !== 'string' || !tokenStore.isDeviceBound()) return;
+            if (value.type !== Platform.OS || typeof value.data !== 'string' || !tokenStore.isDeviceBound()) return;
             const rotationGeneration = generation;
             void registerToken(value.data, rotationGeneration).then((status) => {
               if (generation === rotationGeneration) currentStatus = status;
             });
           });
         }
+        if (Platform.OS === 'ios' && !voipListener) voipListener = iosCallPush.onToken(() => { void notificationService.registerRemotePush(); });
+        if (!alertsAllowed && Platform.OS === 'ios') return await registerToken('', expectedGeneration);
         const token = await Notifications.getDevicePushTokenAsync();
-        if (token.type !== 'android' || typeof token.data !== 'string' || !token.data) throw new Error('Firebase did not return an Android device token. Check this build\'s Firebase configuration.');
+        if (token.type !== Platform.OS || typeof token.data !== 'string' || !token.data) throw new Error(Platform.OS === 'ios' ? 'Apple did not return a device notification token. Check the signed build’s push capability.' : 'Firebase did not return an Android device token. Check this build’s Firebase configuration.');
         if (generation !== expectedGeneration) return { ready: false, detail: 'The mobile session changed.' };
         return await registerToken(token.data, expectedGeneration);
       } catch (error) {
@@ -121,6 +128,7 @@ export const notificationService = {
     registrationPromise = null;
     tokenListener?.remove();
     tokenListener = null;
+    voipListener?.remove(); voipListener = null;
     nativeCallPush.clearSession();
     currentStatus = { ready: false, detail: 'This phone is signed out of incoming call push.' };
   },

@@ -491,10 +491,10 @@ class NativeVoipService implements VoipEngine {
           } catch {}
           return;
         }
-        // Device-bound Android legs are dialled only after the user answers a
+        // Device-bound native legs are dialled only after the user answers a
         // particular authenticated server invitation. Never accept an
         // unrelated next SIP invite, even if it arrives during that request.
-        if (Platform.OS === 'android' && tokenStore.isDeviceBound()) {
+        if (['android', 'ios'].includes(Platform.OS) && tokenStore.isDeviceBound()) {
           const expected = this.expectedMobile;
           if (!expected || Date.parse(expected.expires_at) <= Date.now() || !matchesMobileCall(msg, expected, call)) {
             try { call.hangup(); } catch {}
@@ -798,6 +798,8 @@ class NativeVoipService implements VoipEngine {
   private startAudioSession(): void {
     // A foreground call lifecycle is needed during real audio, not while idle.
     if (!this.expectedMobile) keepAlive.start('CallPilot', 'Call in progress');
+    // CallKit activates WebRTC audio for a pushed iPhone call.
+    if (Platform.OS === 'ios' && this.expectedMobile) return;
     const icm = this.getInCallManager();
     try {
       icm?.start({ media: 'audio' });

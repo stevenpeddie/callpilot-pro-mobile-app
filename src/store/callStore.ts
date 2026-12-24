@@ -399,7 +399,7 @@ export const useCallStore = create<CallState>((set, get) => {
       voipInitialised = true;
       voipService.setListener(voipListener);
       get().warmLine();
-      if (Platform.OS === 'android' && !usesWebVoipEngine) {
+      if ((Platform.OS === 'ios' || Platform.OS === 'android') && !usesWebVoipEngine) {
         const startPush = () => mobileCallService.start({
           onInvitation: (call) => {
             if (get().activeCall) return;
