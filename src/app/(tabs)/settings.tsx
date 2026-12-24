@@ -232,6 +232,163 @@ export default function SettingsScreen() {
       <Animated.View entering={rise(100)}>
       <SectionHeader title="Calls" />
       <Card padded={false} style={styles.group}>
+        {Platform.OS !== 'web' ? <View style={styles.incomingCallStatus}>
+          <AppText variant="cardTitle">Incoming Calls</AppText>
+          <AppText variant="supporting">
+            {pushReady ? 'Ready' : pushDetail || 'Checking…'}
+          </AppText>
+          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check'}
+            disabled={checkingPush} onPress={() => {
+              setCheckingPush(true);
+              void notificationService.registerRemotePush().then((result) => {
+                useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
+              }).finally(() => setCheckingPush(false));
+            }} /> : null}
+          {showDiagnostics ? <>
+          <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
+          {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
+            Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
+          </AppText> : null}
+          {callPushDiagnostics ? <AppText variant="supporting">
+            Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
+          </AppText> : null}
+          </> : null}
+          {Platform.OS === 'android' ? <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
+            setCallPushDiagnostics(nativeCallPush.getDiagnostics());
+            setShowDiagnostics(true);
+          }} /> : null}
+        </View> : null}
+        <CallForwardingSetting />
+        {switchRow('record_calls', 'Record Calls')}
+        {switchRow('missed_call_text_back', 'Missed Call Text-Back')}
+        {SHOW_LOCAL_ONLY_SETTINGS ? <>
+        <Divider />
+        <ToggleRow
+          title="Ring on mobile and laptop"
+          subtitle="A call on one shows on the other"
+          value={settings.ringOnMultipleDevices}
+          onToggle={settings.toggleRingOnMultipleDevices}
+        />
+        <Divider />
+        <ToggleRow
+          title="Hold music"
+          subtitle="Calm acoustic loop"
+          value={settings.holdMusicEnabled}
+          onToggle={settings.toggleHoldMusic}
+        />
+        <Divider />
+        <ToggleRow
+          title="Recording notice"
+          subtitle="Played at the start of every call"
+          value={settings.recordingNoticeEnabled}
+          onToggle={settings.toggleRecordingNotice}
+        />
+        </> : null}
+      </Card>
+      {sectionNotice(phone.loadErrorFor(CALL_KEYS), phone.reload, phone.saveErrorFor(CALL_KEYS))}
+      {phone.stopWarning ? (
+        <View style={styles.stopWarning} accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <AppText variant="cardTitle">Active recording stop not confirmed</AppText>
+          <AppText variant="supporting">{phone.stopWarning}</AppText>
+          <AppButton label="Retry" variant="secondary" compact loading={phone.retrying} onPress={phone.retryStop} />
+        </View>
+      ) : null}
+
+      <SectionHeader title="Automation" />
+      <Card padded={false} style={styles.group}>
+        {AUTOMATION.map(([key, title], index) => switchRow(key, title, index > 0))}
+      </Card>
+      {sectionNotice(phone.loadErrorFor(AUTOMATION_KEYS), phone.reload, phone.saveErrorFor(AUTOMATION_KEYS))}
+
+      <SectionHeader title="App" />
+      <Card padded={false} style={styles.group}>
+        {connectionsReady ? (
+          <SettingsRow
+            title="Connections"
+            divider={false}
+            value={`${connections.filter((c) => c.on).length} of ${connections.length}`}
+            onPress={() => setConnectionsOpen(true)}
+          />
+        ) : (
+          <SettingsRow
+            title="Connections"
+            divider={false}
+            loading={capabilities.isFetching}
+            value={capabilities.isFetching ? undefined : 'Unavailable'}
+          />
+        )}
+        <SettingsRow title="Alerts" onPress={() => router.push('/alert-settings')} />
+        <SettingsRow
+          title="Appearance"
+          right={
+            <View style={styles.appearance}>
+              <SegmentedTabs
+                tabs={APPEARANCE_TABS}
+                selected={isDarkAppearance ? 'black' : 'white'}
+                selectedColors={APPEARANCE_FILL}
+                compact
+                onSelect={(value: Appearance) => {
+                  if (value === (isDarkAppearance ? 'black' : 'white')) return;
+                  writeAppearance(value);
+                  // Colours are fixed per session, so the app restarts once to apply them.
+                  // The save goes first: a restart would cut it off and the old colour would come back.
+                  void Promise.race([
+                    pushPreferences({ appearance: value }),
+                    new Promise((resolve) => setTimeout(resolve, 2000)),
+                  ]).then(() => reloadAppAsync('Appearance changed')).catch(() => undefined);
+                }}
+              />
+            </View>
+          }
+        />
+        <SettingsRow
+          title="Sounds"
+          on={settings.soundsEnabled}
+          onToggle={() => {
+            settings.toggleSounds();
+            void pushPreferences({ sounds: !settings.soundsEnabled });
+          }}
+        />
+        <SettingsRow
+          title="Haptics"
+          on={settings.hapticsEnabled}
+          onToggle={() => {
+            settings.toggleHaptics();
+            void pushPreferences({ haptics: !settings.hapticsEnabled });
+          }}
+        />
+      </Card>
+      {sectionNotice(connectionsError, () => void refetchCapabilities())}
+      </Animated.View>
+
+      <Animated.View entering={rise(140)}>
+      {SHOW_LOCAL_ONLY_SETTINGS ? <>
+      <SectionHeader title="Security" />
+      <Card>
+        <ToggleRow
+          title="Two-step sign-in"
+          subtitle="Code sent to your work email"
+          value={settings.twoStepEnabled}
+          onToggle={settings.toggleTwoStep}
+        />
+      </Card>
+
+      <AppButton
+        label="Sign out other devices"
+        onPress={() => setSignOutDevicesOpen(true)}
+        variant="secondary"
+        fullWidth
+        style={styles.signOutDevices}
+      />
+      </> : null}
+      <AppButton
+        label="Sign Out"
+        onPress={() => setSignOutOpen(true)}
+        variant="danger"
+        compact
+        fullWidth
+        style={styles.signOut}
+      />
       </Animated.View>
 
       <BottomSheet visible={connectionsOpen} title="Connections" onClose={() => setConnectionsOpen(false)}>
