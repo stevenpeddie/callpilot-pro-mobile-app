@@ -107,6 +107,8 @@ export function contactToForm(contact: Contact): ContactForm {
     city: contact.address?.city ?? '',
     postcode: contact.address?.postcode ?? '',
     country: countryName(contact.address?.country ?? ''),
+    // Shown for editing: the server replaces the note, it does not add to it.
+    note: contact.note ?? '',
   };
 }
 

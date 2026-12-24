@@ -39,3 +39,8 @@ test('a failed CRM / ATS update carries the server explanation', () => {
   assert.equal(mapContact({ ...base, ats_sync_status: 'failed', ats_sync_error: 'Company not found.' }).atsSyncError, 'Company not found.');
   assert.equal(mapContact({ ...base, ats_sync_status: 'synced', ats_sync_error: '' }).atsSyncError, undefined);
 });
+
+test('the saved note opens in the editor, so an edit never replaces it unseen', () => {
+  assert.equal(contactToForm(mapContact({ ...base, note: 'Prefers mornings.' })).note, 'Prefers mornings.');
+  assert.equal(contactToForm(mapContact(base)).note, '');
+});

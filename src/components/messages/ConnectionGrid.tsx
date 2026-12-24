@@ -98,7 +98,11 @@ export function ConnectionGrid({ connections }: { connections: Connection[] }) {
                     </AppText>
                   </PressableScale>
                 ) : (
-                  <View style={styles.button}>
+                  <View
+                    accessible
+                    accessibilityLabel={`${label}: ${state === 'connected' ? 'Connected' : 'Setup requested'}`}
+                    style={styles.button}
+                  >
                     {state === 'connected' ? (
                       <Check size={14} color={ACCENT.mint} strokeWidth={3} />
                     ) : (

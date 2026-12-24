@@ -257,6 +257,7 @@ export function mapContact(api: ApiContact): Contact {
       postcode: api.postcode ?? api.metadata?.address?.postcode ?? api.metadata?.address?.postalCode,
       country: api.country ?? api.metadata?.address?.country,
     },
+    note: api.note || undefined,
     atsSync: api.ats_sync_status === 'pending' || api.ats_sync_status === 'failed' ? api.ats_sync_status : undefined,
     atsSyncError: (api.ats_sync_status === 'failed' && api.ats_sync_error) || undefined,
     isFavourite: Boolean(api.favourite),

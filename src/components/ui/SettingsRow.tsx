@@ -1,6 +1,6 @@
 import { ChevronRight } from 'lucide-react-native';
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { feedback } from '../../services/feedback';
 import { colors, fontFamily, spacing } from '../../theme';
 import { AppText } from './AppText';
@@ -18,6 +18,10 @@ interface SettingsRowProps {
   /** Switch on the right. */
   on?: boolean;
   onToggle?: () => void;
+  /** The switch shows its value but cannot be changed, e.g. while saving. */
+  disabled?: boolean;
+  /** Value not known yet: a spinner instead of a switch or value. */
+  loading?: boolean;
   right?: React.ReactNode;
   /** Line above the row; off for the first row of a group. */
   divider?: boolean;
@@ -32,6 +36,8 @@ export function SettingsRow({
   onPress,
   on,
   onToggle,
+  disabled = false,
+  loading = false,
   right,
   divider = true,
   accessibilityLabel,
@@ -50,10 +56,14 @@ export function SettingsRow({
         </AppText>
       ) : null}
       {right}
-      {onToggle ? (
+      {loading ? (
+        <ActivityIndicator size="small" color={colors.textMuted} accessibilityLabel={`Loading ${title}`} />
+      ) : null}
+      {onToggle && !loading ? (
         <SlimSwitch
           accessibilityLabel={accessibilityLabel ?? title}
           value={Boolean(on)}
+          disabled={disabled}
           onToggle={() => {
             feedback.press();
             onToggle();

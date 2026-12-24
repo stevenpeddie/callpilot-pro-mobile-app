@@ -5,10 +5,17 @@ import { AppState } from 'react-native';
 import { feedback } from '../services/feedback';
 import { phoneSettingsService, type PhoneSettingKey, type PhoneSettings } from '../services/phoneSettingsService';
 import { queryClient as appQueryClient } from '../services/queryClient';
+import { useAuthStore } from '../store/authStore';
 import { useCallStore } from '../store/callStore';
 
-// The whole query cache is cleared on sign-out, so accounts never mix.
-const QUERY_KEY = ['phone-settings'];
+/** One copy per business and user; the whole cache is also cleared on sign-out. */
+function usePhoneSettingsQuery() {
+  const user = useAuthStore((s) => s.user);
+  const queryKey = ['phone-settings', user?.organizationUid ?? '', user?.id ?? ''];
+  // The API client already retries dropped connections and server errors.
+  return { queryKey, ...useQuery({ queryKey, queryFn: () => phoneSettingsService.get(), retry: false }) };
+}
+
 const STOP_KEY = ['recording-stop-unconfirmed'];
 
 /** Saves run one at a time, so an older reply can never replace a newer one. */
@@ -33,7 +40,7 @@ function setStopWarning(message: string) {
 
 /** False only when the user has Record Calls off and no recording may still be running. */
 export function useMayBeRecording(): boolean {
-  const { data } = useQuery({ queryKey: QUERY_KEY, queryFn: () => phoneSettingsService.get() });
+  const { data } = usePhoneSettingsQuery();
   const warning = useStopWarning();
   return data?.record_calls !== false || warning !== '';
 }
@@ -41,9 +48,9 @@ export function useMayBeRecording(): boolean {
 /** Server switches: move at once, go back if the server did not save it. */
 export function usePhoneSettings() {
   const queryClient = useQueryClient();
-  const { data, refetch } = useQuery({ queryKey: QUERY_KEY, queryFn: () => phoneSettingsService.get() });
+  const { queryKey, data, error: loadError, isFetching, refetch } = usePhoneSettingsQuery();
   const [pending, setPending] = useState<PhoneSettings>({});
-  const [error, setError] = useState('');
+  const [saveError, setSaveError] = useState<{ key: PhoneSettingKey; message: string } | null>(null);
   const stopWarning = useStopWarning();
 
   // Another phone may have changed them: read again on opening Settings or returning to the app.
@@ -59,21 +66,21 @@ export function usePhoneSettings() {
 
   const save = (key: PhoneSettingKey, next: boolean) => {
     if (pending[key] !== undefined) return;
-    setError('');
+    setSaveError(null);
     setPending((current) => ({ ...current, [key]: next }));
     saves = saves.then(async () => {
       try {
         const saved = await phoneSettingsService.save(key, next);
         // Drop any read that started before this save.
-        await queryClient.cancelQueries({ queryKey: QUERY_KEY });
-        queryClient.setQueryData<PhoneSettings>(QUERY_KEY, saved.settings);
+        await queryClient.cancelQueries({ queryKey });
+        queryClient.setQueryData<PhoneSettings>(queryKey, saved.settings);
         if (key === 'record_calls') setStopWarning(saved.stopUnconfirmed ?? '');
         if (saved.stopUnconfirmed) feedback.error();
       } catch (failure) {
-        setError(failure instanceof Error ? failure.message : 'Not saved. Try again.');
+        setSaveError({ key, message: failure instanceof Error ? failure.message : 'Not saved. Try again.' });
         feedback.error();
         // The save may have reached the server: show what it holds.
-        void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+        void queryClient.invalidateQueries({ queryKey });
       } finally {
         setPending(({ [key]: _done, ...rest }) => rest);
       }
@@ -92,7 +99,19 @@ export function usePhoneSettings() {
   return {
     settings: { ...data, ...pending } as PhoneSettings,
     toggle,
-    error,
+    isSaving: (key: PhoneSettingKey) => pending[key] !== undefined,
+    /** Asking the server; a switch without a value shows a spinner meanwhile. */
+    loading: isFetching,
+    /**
+     * Why these switches have no value, or ''. A reply that leaves one out, or
+     * sends something other than on / off, counts as a failed load.
+     */
+    loadErrorFor: (keys: PhoneSettingKey[]) => {
+      if (isFetching || keys.every((key) => data?.[key] !== undefined)) return '';
+      return data ? 'Some settings need a CallPilot server update.' : loadError?.message ?? 'Could not load. Check your connection.';
+    },
+    reload: () => void refetch(),
+    saveErrorFor: (keys: PhoneSettingKey[]) => (saveError && keys.includes(saveError.key) ? saveError.message : ''),
     stopWarning,
     retryStop,
     retrying: pending.record_calls !== undefined,

@@ -20,15 +20,20 @@ const MOCK: Capabilities = {
  * Null while loading or when the backend has no mobile routes.
  */
 export function useCapabilities(): Capabilities | null {
+  return useCapabilitiesQuery().data ?? null;
+}
+
+/** The same, with its loading and error state. One copy per business and user. */
+export function useCapabilitiesQuery() {
   const signedIn = useAuthStore((s) => s.stage === 'signedIn');
-  const { data } = useQuery({
-    queryKey: ['mobile-capabilities'],
+  const user = useAuthStore((s) => s.user);
+  return useQuery({
+    queryKey: ['mobile-capabilities', user?.organizationUid ?? '', user?.id ?? ''],
     queryFn: () => (SERVICE_MODE === 'live' ? mobileApi.capabilities() : Promise.resolve(MOCK)),
     enabled: signedIn,
     staleTime: 10 * 60 * 1000,
     retry: false,
   });
-  return data ?? null;
 }
 
 export const canManage = (c: Capabilities | null) => Boolean(c?.can_manage);

@@ -286,7 +286,7 @@ export default function ContactRecordScreen() {
             <View style={[styles.detail, styles.detailDivider]}>
               <View style={[styles.syncDot, { backgroundColor: contact.atsSync === 'failed' ? ACCENT.red : ACCENT.amber }]} />
               <AppText style={styles.detailValue}>
-                {contact.atsSync === 'failed' ? contact.atsSyncError || 'Not sent to the CRM / ATS' : 'Goes to the CRM / ATS in today’s update'}
+                {contact.atsSync === 'failed' ? contact.atsSyncError || 'Not sent to the CRM / ATS' : 'Saved · waiting for nightly sync'}
               </AppText>
             </View>
           ) : null}

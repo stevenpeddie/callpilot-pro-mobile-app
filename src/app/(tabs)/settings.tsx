@@ -1,7 +1,7 @@
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { ChevronDown } from 'lucide-react-native';
-import React, { useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { AppState, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { rise } from '../../components/ui/motion';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
@@ -20,10 +20,10 @@ import { SectionHeader } from '../../components/ui/SectionHeader';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { SettingsRow } from '../../components/ui/SettingsRow';
 import { ToggleRow } from '../../components/ui/ToggleRow';
-import { useCapabilities } from '../../hooks/useCapabilities';
+import { useCapabilitiesQuery } from '../../hooks/useCapabilities';
 import { usePhoneSettings } from '../../hooks/usePhoneSettings';
 import { authService } from '../../services/authService';
-import type { PhoneSettingKey } from '../../services/phoneSettingsService';
+import { settingsLoadError, type PhoneSettingKey } from '../../services/phoneSettingsService';
 import { notificationService } from '../../services/notificationService';
 import { describeCallPush } from '../../services/callPushDiagnostics';
 import { nativeCallPush } from '../../../modules/callpilot-keepalive/src';
@@ -49,11 +49,15 @@ const APPEARANCE_TABS = [
 
 const APPEARANCE_FILL = { white: ACCENT.aiBlue, black: ACCENT.aiBlue };
 
+const CALL_KEYS: PhoneSettingKey[] = ['record_calls', 'missed_call_text_back'];
+
 const AUTOMATION: [PhoneSettingKey, string][] = [
   ['save_calls_to_crm', 'Save Calls To CRM / ATS'],
   ['speech_triggers', 'Speech Triggers'],
   ['sms_fallback', 'SMS Fallback'],
 ];
+
+const AUTOMATION_KEYS = AUTOMATION.map(([key]) => key);
 
 /** Systems the server reports in M capabilities/. */
 const CONNECTIONS = [
@@ -93,19 +97,71 @@ export default function SettingsScreen() {
   const [revoking, setRevoking] = useState(false);
 
   const phone = usePhoneSettings();
-  const capabilities = useCapabilities();
-  const [connectionsOpen, setConnectionsOpen] = useState(false);
-  const connections = CONNECTIONS.filter(({ key }) => typeof capabilities?.connections?.[key] === 'boolean').map(
-    ({ key, label }) => ({ label, on: capabilities?.connections[key] === true }),
+  const capabilities = useCapabilitiesQuery();
+  const { refetch: refetchCapabilities } = capabilities;
+  // Connections can change on the dashboard: read again on opening Settings or returning to the app.
+  useFocusEffect(
+    useCallback(() => {
+      void refetchCapabilities();
+      const subscription = AppState.addEventListener('change', (state) => {
+        if (state === 'active') void refetchCapabilities();
+      });
+      return () => subscription.remove();
+    }, [refetchCapabilities]),
   );
-  const automation = AUTOMATION.filter(([key]) => phone.settings[key] !== undefined);
+  const [connectionsOpen, setConnectionsOpen] = useState(false);
+  const connectionStates = capabilities.data?.connections;
+  const connections = CONNECTIONS.map(({ key, label }) => ({ label, on: connectionStates?.[key] === true }));
+  const connectionsReady = CONNECTIONS.every(({ key }) => typeof connectionStates?.[key] === 'boolean');
+  const connectionsError =
+    connectionsReady || capabilities.isFetching
+      ? ''
+      : capabilities.data
+        ? 'Connections need a CallPilot server update.'
+        : settingsLoadError(capabilities.error);
+  /** Shown once Record Calls is switched on: the business line has the last word. */
+  const [recordingNote, setRecordingNote] = useState(false);
 
-  /** The user's own server switch. Nothing when the server has none. */
+  /** The user's own server switch: a real saved value, or a spinner / Unavailable. Never a guess. */
   const switchRow = (key: PhoneSettingKey, title: string, divider = true) => {
     const on = phone.settings[key];
-    if (on === undefined) return null;
-    return <SettingsRow key={key} title={title} divider={divider} on={on} onToggle={() => phone.toggle(key)} />;
+    if (on === undefined) {
+      return (
+        <SettingsRow key={key} title={title} divider={divider} loading={phone.loading} value={phone.loading ? undefined : 'Unavailable'} />
+      );
+    }
+    return (
+      <SettingsRow
+        key={key}
+        title={title}
+        note={key === 'record_calls' && recordingNote && on ? 'Only on lines with recording switched on.' : undefined}
+        divider={divider}
+        on={on}
+        disabled={phone.isSaving(key)}
+        onToggle={() => {
+          if (key === 'record_calls') setRecordingNote(!on);
+          phone.toggle(key);
+        }}
+      />
+    );
   };
+
+  /** Under a section: why it did not load (with Retry), or why a change was not saved. */
+  const sectionNotice = (loadError: string, reload: () => void, saveError = '') => (
+    <>
+      {loadError ? (
+        <View style={styles.notice}>
+          <AppText variant="supporting" style={styles.noticeText}>{loadError}</AppText>
+          <AppButton label="Retry" variant="secondary" compact onPress={reload} />
+        </View>
+      ) : null}
+      {saveError ? (
+        <AppText variant="supporting" accessibilityLiveRegion="polite" style={styles.failed}>
+          {saveError}
+        </AppText>
+      ) : null}
+    </>
+  );
 
   const hoursLabel = `${settings.businessHours.start}–${settings.businessHours.end}`;
 
@@ -131,11 +187,6 @@ export default function SettingsScreen() {
           <AppText variant="cardTitle" numberOfLines={1}>
             {user?.name || 'Your account'}
           </AppText>
-          {user?.email ? (
-            <AppText variant="supporting" numberOfLines={1}>
-              {user.email}
-            </AppText>
-          ) : null}
         </View>
       </View>
 
@@ -184,32 +235,6 @@ export default function SettingsScreen() {
         <CallForwardingSetting />
         {switchRow('record_calls', 'Record Calls')}
         {switchRow('missed_call_text_back', 'Missed Call Text-Back')}
-        {Platform.OS === 'android' ? <View style={styles.android}>
-          <AppText variant="cardTitle">Incoming Calls</AppText>
-          <AppText variant="supporting">
-            {pushReady ? 'Ready' : pushDetail || 'Checking…'}
-          </AppText>
-          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check'}
-            disabled={checkingPush} onPress={() => {
-              setCheckingPush(true);
-              void notificationService.registerRemotePush().then((result) => {
-                useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
-              }).finally(() => setCheckingPush(false));
-            }} /> : null}
-          {showDiagnostics ? <>
-          <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
-          {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
-            Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
-          </AppText> : null}
-          {callPushDiagnostics ? <AppText variant="supporting">
-            Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
-          </AppText> : null}
-          </> : null}
-          <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
-            setCallPushDiagnostics(nativeCallPush.getDiagnostics());
-            setShowDiagnostics(true);
-          }} />
-        </View> : null}
         {SHOW_LOCAL_ONLY_SETTINGS ? <>
         <Divider />
         <ToggleRow
@@ -234,6 +259,7 @@ export default function SettingsScreen() {
         />
         </> : null}
       </Card>
+      {sectionNotice(phone.loadErrorFor(CALL_KEYS), phone.reload, phone.saveErrorFor(CALL_KEYS))}
       {phone.stopWarning ? (
         <View style={styles.stopWarning} accessibilityRole="alert" accessibilityLiveRegion="assertive">
           <AppText variant="cardTitle">Active recording stop not confirmed</AppText>
@@ -242,31 +268,30 @@ export default function SettingsScreen() {
         </View>
       ) : null}
 
-      {automation.length > 0 ? (
-        <>
-          <SectionHeader title="Automation" />
-          <Card padded={false} style={styles.group}>
-            {automation.map(([key, title], index) => switchRow(key, title, index > 0))}
-          </Card>
-        </>
-      ) : null}
-      {phone.error ? (
-        <AppText variant="supporting" style={styles.failed}>
-          {phone.error}
-        </AppText>
-      ) : null}
+      <SectionHeader title="Automation" />
+      <Card padded={false} style={styles.group}>
+        {AUTOMATION.map(([key, title], index) => switchRow(key, title, index > 0))}
+      </Card>
+      {sectionNotice(phone.loadErrorFor(AUTOMATION_KEYS), phone.reload, phone.saveErrorFor(AUTOMATION_KEYS))}
 
       <SectionHeader title="App" />
       <Card padded={false} style={styles.group}>
-        {connections.length > 0 ? (
+        {connectionsReady ? (
           <SettingsRow
             title="Connections"
             divider={false}
             value={`${connections.filter((c) => c.on).length} of ${connections.length}`}
             onPress={() => setConnectionsOpen(true)}
           />
-        ) : null}
-        <SettingsRow title="Alerts" divider={connections.length > 0} onPress={() => router.push('/alert-settings')} />
+        ) : (
+          <SettingsRow
+            title="Connections"
+            divider={false}
+            loading={capabilities.isFetching}
+            value={capabilities.isFetching ? undefined : 'Unavailable'}
+          />
+        )}
+        <SettingsRow title="Alerts" onPress={() => router.push('/alert-settings')} />
         <SettingsRow
           title="Appearance"
           right={
@@ -279,9 +304,12 @@ export default function SettingsScreen() {
                 onSelect={(value: Appearance) => {
                   if (value === (isDarkAppearance ? 'black' : 'white')) return;
                   writeAppearance(value);
-                  pushPreferences({ appearance: value });
                   // Colours are fixed per session, so the app restarts once to apply them.
-                  void reloadAppAsync('Appearance changed').catch(() => undefined);
+                  // The save goes first: a restart would cut it off and the old colour would come back.
+                  void Promise.race([
+                    pushPreferences({ appearance: value }),
+                    new Promise((resolve) => setTimeout(resolve, 2000)),
+                  ]).then(() => reloadAppAsync('Appearance changed')).catch(() => undefined);
                 }}
               />
             </View>
@@ -292,7 +320,7 @@ export default function SettingsScreen() {
           on={settings.soundsEnabled}
           onToggle={() => {
             settings.toggleSounds();
-            pushPreferences({ sounds: !settings.soundsEnabled });
+            void pushPreferences({ sounds: !settings.soundsEnabled });
           }}
         />
         <SettingsRow
@@ -300,10 +328,11 @@ export default function SettingsScreen() {
           on={settings.hapticsEnabled}
           onToggle={() => {
             settings.toggleHaptics();
-            pushPreferences({ haptics: !settings.hapticsEnabled });
+            void pushPreferences({ haptics: !settings.hapticsEnabled });
           }}
         />
       </Card>
+      {sectionNotice(connectionsError, () => void refetchCapabilities())}
       </Animated.View>
 
       <Animated.View entering={rise(140)}>
@@ -334,6 +363,33 @@ export default function SettingsScreen() {
         fullWidth
         style={styles.signOut}
       />
+        {/* Below the designed page: checks that this phone can ring. */}
+        {Platform.OS === 'android' ? <Card padded={false} style={styles.group}><View style={styles.android}>
+          <AppText variant="cardTitle">Incoming Calls</AppText>
+          <AppText variant="supporting">
+            {pushReady ? 'Ready' : pushDetail || 'Checking…'}
+          </AppText>
+          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check'}
+            disabled={checkingPush} onPress={() => {
+              setCheckingPush(true);
+              void notificationService.registerRemotePush().then((result) => {
+                useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
+              }).finally(() => setCheckingPush(false));
+            }} /> : null}
+          {showDiagnostics ? <>
+          <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
+          {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
+            Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
+          </AppText> : null}
+          {callPushDiagnostics ? <AppText variant="supporting">
+            Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
+          </AppText> : null}
+          </> : null}
+          <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
+            setCallPushDiagnostics(nativeCallPush.getDiagnostics());
+            setShowDiagnostics(true);
+          }} />
+        </View></Card> : null}
       </Animated.View>
 
       <BottomSheet visible={connectionsOpen} title="Connections" onClose={() => setConnectionsOpen(false)}>
@@ -343,7 +399,7 @@ export default function SettingsScreen() {
               key={connection.label}
               title={connection.label}
               divider={index > 0}
-              value={connection.on ? 'Connected' : 'Not Connected'}
+              value={connection.on ? 'Connected' : 'Disconnected'}
               right={<View style={[styles.dot, { backgroundColor: connection.on ? ACCENT.mint : ACCENT.amber }]} />}
             />
           ))}
@@ -429,6 +485,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: ACCENT.red,
   },
+  notice: {
+    marginTop: spacing.sm,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+  },
+  noticeText: {
+    flex: 1,
+  },
   failed: {
     marginTop: spacing.sm,
   },
@@ -438,8 +503,6 @@ const styles = StyleSheet.create({
   android: {
     gap: spacing.sm,
     padding: spacing.lg,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: colors.divider,
   },
   hoursRow: {
     flexDirection: 'row',
