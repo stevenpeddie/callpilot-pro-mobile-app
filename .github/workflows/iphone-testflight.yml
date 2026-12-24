@@ -24,11 +24,11 @@ env:
   ISSUER: 25b3d6c8-782d-4970-89a2-b4a0c2393143
 jobs:
   testflight:
-    # GitHub is often short of Macs. Ask for both kinds; the first one to start does the build.
+    # GitHub is often short of Macs. Ask for every kind; the first one to start does the build.
     strategy:
       fail-fast: false
       matrix:
-        mac: [macos-26, macos-26-intel]
+        mac: [macos-26, macos-26-intel, macos-15, macos-15-intel]
     runs-on: ${{ matrix.mac }}
     timeout-minutes: 90
     steps:
@@ -43,6 +43,13 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/build-claim-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null
             echo "Another Mac is already building this."
           fi
+      - name: Use Xcode 26, which Apple requires
+        if: steps.claim.outputs.mine == 'yes'
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_26*.app | grep -vi beta | sort -V | tail -1)
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks | grep iphoneos26
       - uses: actions/checkout@v4
         if: steps.claim.outputs.mine == 'yes'
       - uses: actions/setup-node@v4
