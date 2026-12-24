@@ -8,7 +8,7 @@ const test = require('node:test');
 const root = path.resolve(__dirname, '../src/services');
 const tick = () => new Promise(r => setImmediate(r));
 function runtime(platform = 'android') {
-  const cache = new Map(), storage = new Map(), calls = [], nativeCalls = [];
+  const cache = new Map(), storage = new Map(), calls = [], nativeCalls = [], secureWrites = [];
   let fetcher = async () => { throw new Error('No test response'); }, tokenListener;
   let permission = { granted: true, status: 'granted', canAskAgain: false }, permissionRequests = 0;
   const notifications = {
@@ -29,7 +29,9 @@ function runtime(platform = 'android') {
     const customRequire = name => {
       if (name === '@react-native-async-storage/async-storage' || name === 'expo-secure-store') return { __esModule: true, default: {
         getItem: async k => storage.get(k) ?? null, setItem: async (k,v) => storage.set(k,v), removeItem: async k => storage.delete(k),
-      }, getItemAsync: async k => storage.get(k) ?? null, setItemAsync: async (k,v) => storage.set(k,v), deleteItemAsync: async k => storage.delete(k) };
+      }, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 3, getItemAsync: async k => storage.get(k) ?? null,
+        setItemAsync: async (key, value, options) => { secureWrites.push({ key, options }); storage.set(key, value); },
+        deleteItemAsync: async k => storage.delete(k) };
       if (name === 'react-native') return { Platform: { OS: platform } };
       if (name === 'expo-constants') return { __esModule: true, default: { executionEnvironment: 'standalone' }, ExecutionEnvironment: { StoreClient: 'storeClient' } };
       if (name === 'expo-notifications') return notifications;
@@ -43,7 +45,7 @@ function runtime(platform = 'android') {
     wrapper(customRequire, module, module.exports, async (url, opts) => { const request = { url, path: new URL(url).pathname.replace('/api/v1',''), ...opts, body: opts.body ? JSON.parse(opts.body) : undefined }; calls.push(request); return fetcher(request); }, setTimeout, clearTimeout, AbortController, { env: {} });
     return module.exports;
   }
-  return { load, calls, nativeCalls, storage, onFetch: fn => { fetcher = fn; }, rotate: value => tokenListener?.({ type: 'android', data: value }), setPermission: value => { permission = value; }, permissionRequests: () => permissionRequests };
+  return { load, calls, nativeCalls, secureWrites, storage, onFetch: fn => { fetcher = fn; }, rotate: value => tokenListener?.({ type: 'android', data: value }), setPermission: value => { permission = value; }, permissionRequests: () => permissionRequests };
 }
 const response = (status, data) => ({ status, ok: status >= 200 && status < 300, text: async () => JSON.stringify(data), json: async () => data });
 test('OTP-bound mobile sessions, Firebase registration, offline restore and account isolation', async () => {
@@ -116,6 +118,8 @@ test('iPhone sign-in enrolls the verified session and registers PushKit without 
   await auth.verifyOtp('owner@example.test', '123456');
   assert.equal((await r.load('notificationService').notificationService.registerRemotePush()).ready, true);
   assert.equal(r.permissionRequests(), 0);
+  assert.equal(r.secureWrites[0].options, undefined);
+  assert.equal(r.secureWrites.at(-1).options.keychainAccessible, 3);
 });
 
 test('notification permission changes recover without repeated denied prompts', async () => {
