@@ -157,7 +157,10 @@ export function errorMessageFrom(body: unknown, fallback: string): string {
   if (body && typeof body === 'object') {
     const b = body as Record<string, unknown>;
     for (const key of ['detail', 'error', 'message']) {
-      if (typeof b[key] === 'string' && b[key]) return b[key] as string;
+      if (typeof b[key] !== 'string' || !b[key]) continue;
+      const text = b[key] as string;
+      // An old sign-in has no phone registration; say what to do, not why.
+      return text.includes('device-bound') ? 'Please sign out and sign in again.' : text;
     }
     if (Array.isArray(b.non_field_errors)) return (b.non_field_errors as unknown[]).join(' ');
     const parts = Object.entries(body as Record<string, unknown>).map(
