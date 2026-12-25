@@ -13,6 +13,8 @@ interface AlertRowProps {
   onOpen: () => void;
   /** False when the alert has no record to open (the row only marks it read). */
   canOpen: boolean;
+  /** Shows all of the wording. An alert with no record opens out here instead. */
+  expanded?: boolean;
 }
 
 /**
@@ -20,7 +22,7 @@ interface AlertRowProps {
  * "New Order · Northfield Quarries", detail · time, and an outline "Open".
  * Read alerts are dimmed. No pop-up.
  */
-export function AlertRow({ alert, onOpen, canOpen }: AlertRowProps) {
+export function AlertRow({ alert, onOpen, canOpen, expanded = false }: AlertRowProps) {
   const style = ALERT_STYLE[alert.type];
   const title = alert.name ? `${style.title} · ${alert.name}` : style.title;
   const time = formatClockTime(alert.timestamp);
@@ -30,16 +32,17 @@ export function AlertRow({ alert, onOpen, canOpen }: AlertRowProps) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={canOpen ? undefined : { expanded }}
       accessibilityLabel={`${title}. ${detail}${unread ? '. Unread' : ''}${canOpen ? '. Open record' : ''}`}
       onPress={onOpen}
-      style={({ pressed }) => [styles.row, !unread && styles.read, pressed && styles.pressed]}
+      style={({ pressed }) => [styles.row, !unread && !expanded && styles.read, pressed && styles.pressed]}
     >
       <View style={[styles.diamond, { backgroundColor: ACCENT[style.accent] }]} />
       <View style={styles.texts}>
-        <AppText numberOfLines={1} style={[styles.title, unread && styles.titleUnread]}>
+        <AppText numberOfLines={expanded ? undefined : 1} style={[styles.title, unread && styles.titleUnread]}>
           {title}
         </AppText>
-        <AppText variant="supporting" numberOfLines={1} color={colors.textSecondary}>
+        <AppText variant="supporting" numberOfLines={expanded ? undefined : 1} color={colors.textSecondary}>
           {detail}
         </AppText>
       </View>

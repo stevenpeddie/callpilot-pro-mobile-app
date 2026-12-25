@@ -27,6 +27,7 @@ export default function AlertsScreen() {
   const { status, alerts, load, markAlertRead, markAllRead } = useAlertStore();
   // Alerts newer than this arrived while the screen was open (they slide in).
   const [openedAt] = useState(() => Date.now());
+  const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
     void load();
@@ -47,11 +48,13 @@ export default function AlertsScreen() {
     return out;
   }, [alerts]);
 
-  // Open goes straight to the record; no pop-up.
+  // Open goes straight to the record; no pop-up. With no record, the row opens out to show everything.
   const open = (alert: AppAlert) => {
     markAlertRead(alert.id);
     if (alert.relatedContactId) {
       router.push({ pathname: '/contact/[id]', params: { id: alert.relatedContactId } });
+    } else {
+      setExpandedId((current) => (current === alert.id ? null : alert.id));
     }
   };
 
@@ -81,6 +84,7 @@ export default function AlertsScreen() {
         <Animated.FlatList
           data={rows}
           keyExtractor={(row) => row.key}
+          extraData={expandedId}
           itemLayoutAnimation={listLayout}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
@@ -106,6 +110,7 @@ export default function AlertsScreen() {
                 <AlertRow
                   alert={row.alert}
                   canOpen={Boolean(row.alert.relatedContactId)}
+                  expanded={expandedId === row.alert.id}
                   onOpen={() => open(row.alert)}
                 />
               </Animated.View>
