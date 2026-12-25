@@ -23,7 +23,7 @@ async function flush() {
   for (let index = 0; index < 15; index += 1) await Promise.resolve();
 }
 
-function createHarness() {
+function createHarness(platform = 'android') {
   const clock = { now: NOW };
   let nextTimer = 1;
   const timers = new Map();
@@ -81,7 +81,7 @@ function createHarness() {
   class ClockDate extends Date { static now() { return clock.now; } }
   const dependencies = {
     'react-native': {
-      Platform: { OS: 'android' },
+      Platform: { OS: platform },
       AppState: { addEventListener: (_event, receive) => {
         appStateReceiver = receive;
         return { remove: () => { appStateReceiver = undefined; } };
@@ -270,4 +270,12 @@ test('a cancellation is only a hint: another call or a still-live call keeps rin
   assert.equal(app.events.dismissals.length, 0);
   assert.equal(app.service.invitation?.call_uuid, CALL);
   app.service.stop();
+});
+
+test('an iPhone native invitation uses authenticated state and explicit Answer', async () => {
+  const h = createHarness('ios');
+  await h.start();
+  await h.emit(push('answer'));
+  assert.equal(h.events.invitations.length, 1);
+  assert.equal(h.events.answers, 1);
 });

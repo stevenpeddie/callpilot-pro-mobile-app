@@ -389,33 +389,6 @@ export default function SettingsScreen() {
         fullWidth
         style={styles.signOut}
       />
-        {/* Below the designed page: checks that this phone can ring. */}
-        {Platform.OS === 'android' ? <Card padded={false} style={styles.group}><View style={styles.android}>
-          <AppText variant="cardTitle">Incoming Calls</AppText>
-          <AppText variant="supporting">
-            {pushReady ? 'Ready' : pushDetail || 'Checking…'}
-          </AppText>
-          {!pushReady ? <AppButton label={checkingPush ? 'Checking…' : 'Check'}
-            disabled={checkingPush} onPress={() => {
-              setCheckingPush(true);
-              void notificationService.registerRemotePush().then((result) => {
-                useCallStore.setState({ pushReady: result.ready, pushDetail: result.detail });
-              }).finally(() => setCheckingPush(false));
-            }} /> : null}
-          {showDiagnostics ? <>
-          <AppText variant="supporting">{describeCallPush(callPushDiagnostics)}</AppText>
-          {Number(callPushDiagnostics?.last_call_push_at) > 0 ? <AppText variant="supporting">
-            Last call push: {new Date(Number(callPushDiagnostics?.last_call_push_at)).toLocaleString()}
-          </AppText> : null}
-          {callPushDiagnostics ? <AppText variant="supporting">
-            Mobile sign-in: {callPushDiagnostics.session_configured ? 'Stored' : 'Missing'} · Notifications: {callPushDiagnostics.notifications_enabled ? 'Allowed' : 'Blocked'} · Full-screen calls: {callPushDiagnostics.full_screen_intent_allowed ? 'Allowed' : 'Not allowed'}
-          </AppText> : null}
-          </> : null}
-          <AppButton label="Diagnostics" variant="secondary" compact onPress={() => {
-            setCallPushDiagnostics(nativeCallPush.getDiagnostics());
-            setShowDiagnostics(true);
-          }} />
-        </View></Card> : null}
       </Animated.View>
 
       <BottomSheet visible={connectionsOpen} title="Connections" onClose={() => setConnectionsOpen(false)}>

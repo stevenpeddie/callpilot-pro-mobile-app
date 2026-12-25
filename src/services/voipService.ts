@@ -5,6 +5,7 @@ import { apiRequest, ApiError, tokenStore } from './api';
 import { matchesMobileCall } from './mobileCallProtocol';
 import type { MobileCallInvitation } from './mobileCallService';
 import { SERVICE_MODE } from './config';
+import { notificationService } from './notificationService';
 import { QualityWarning, readQuality, type QualityReading } from '../utils/connection';
 import { reconnectDelayMs, retryAfterSeconds } from '../utils/lineStatus';
 import { whatsappCallService } from './whatsappCallService';
@@ -111,6 +112,8 @@ interface TelnyxClient {
   ): void;
   connect(): Promise<void>;
   disconnect(): void | Promise<void>;
+  /** False when the socket is closed, or has carried no traffic for maxIdleMs. */
+  isFresh?(maxIdleMs?: number): boolean;
   newCall(options: {
     destinationNumber: string;
     audio?: boolean;
@@ -148,7 +151,7 @@ export function describeCallEnd(reason: CallEndReason | null, wasActive: boolean
   const sipKnown: Record<number, string> = {
     403: 'The call was refused by the phone network (SIP 403). Check the business line can call this destination.',
     404: 'That number could not be found (SIP 404). Check it includes the country code.',
-    480: 'The call could not be connected (SIP 480 Temporarily Unavailable). Try again in a moment.',
+    480: 'The call could not be connected. Try again in a moment.',
     486: 'The number is busy.',
     487: '',
     603: 'The call was declined.',
@@ -376,7 +379,7 @@ class NativeVoipService implements VoipEngine {
     }
     if (!this.appStateSub) {
       this.appStateSub = AppState.addEventListener('change', (state) => {
-        if (state === 'active') this.ensureOnline();
+        if (state === 'active') this.ensureOnline(30000);
       });
     }
   }
@@ -388,11 +391,15 @@ class NativeVoipService implements VoipEngine {
     this.appStateSub = null;
   }
 
-  /** Reconnects only when the line is down and nothing is in progress. */
-  private ensureOnline() {
+  /**
+   * Reconnects only when the line is down and nothing is in progress. iOS can
+   * drop the socket while the app is asleep without telling it, so the app says
+   * Online but never rings. A silent line is therefore treated as down.
+   */
+  private ensureOnline(maxIdleMs = 120000) {
     if (this.stopped || this.connecting || this.reconnectTimer) return;
     if (this.currentCall || this.incomingCall) return;
-    if (!this.clientReady || !this.client) void this.connect();
+    if (!this.clientReady || !this.client || this.client.isFresh?.(maxIdleMs) === false) void this.connect();
   }
 
   setListener(listener: VoipListener | null) {
@@ -494,7 +501,10 @@ class NativeVoipService implements VoipEngine {
         // Device-bound native legs are dialled only after the user answers a
         // particular authenticated server invitation. Never accept an
         // unrelated next SIP invite, even if it arrives during that request.
-        if (['android', 'ios'].includes(Platform.OS) && tokenStore.isDeviceBound()) {
+        // An iPhone that is not registered for call push is still rung directly by
+        // the server, so it must ring here instead of refusing the call.
+        if (tokenStore.isDeviceBound() && (Platform.OS === 'android'
+          || Platform.OS === 'ios' && Boolean(this.expectedMobile || notificationService.getRemotePushStatus().ringsByPush))) {
           const expected = this.expectedMobile;
           if (!expected || Date.parse(expected.expires_at) <= Date.now() || !matchesMobileCall(msg, expected, call)) {
             try { call.hangup(); } catch {}

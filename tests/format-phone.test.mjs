@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { formatPhone, formatUk, transferNumber } from '../src/utils/formatPhone.ts';
-import { friendlyCallError, lineStatusText, retryAfterSeconds } from '../src/utils/lineStatus.ts';
+import { friendlyCallError, lineBadge, retryAfterSeconds } from '../src/utils/lineStatus.ts';
 
 test('UK numbers are grouped the way they are written', () => {
   assert.equal(formatPhone('+441218161573'), '+44 121 816 1573');
@@ -35,10 +35,10 @@ test('short or partial input is left readable', () => {
 
 test('raw provider errors never reach the keypad', () => {
   const raw = 'Request was throttled. Expected available in 13 seconds.';
-  assert.equal(lineStatusText('offline', raw), 'Line busy, retrying…');
+  assert.equal(lineBadge('offline', raw).text, 'Line busy, retrying');
   assert.equal(retryAfterSeconds(raw), 13);
-  assert.equal(lineStatusText('online', raw), null);
-  assert.equal(lineStatusText('offline', 'FanoutWriteIncomplete'), 'Line offline, reconnecting…');
+  assert.equal(lineBadge('online', raw).title, 'Connected');
+  assert.equal(lineBadge('offline', 'FanoutWriteIncomplete').title, 'Not Connected');
   assert.doesNotMatch(friendlyCallError(new Error(raw)), /throttled|seconds/);
 });
 

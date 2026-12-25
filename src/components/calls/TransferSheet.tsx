@@ -33,7 +33,8 @@ export function TransferSheet({ visible, phoneNumber, connected, onClose, onTran
   const choosing = !session && !needsRecovery;
   const colleagues = useQuery({ queryKey: ['call-colleagues'], queryFn: () => callService.getColleagues(), enabled: visible && choosing, retry: 1, staleTime: 0 });
   const myUserId = useMyUserId();
-  const staff = (colleagues.data ?? []).filter((person) => myUserId === null || person.user_id !== myUserId);
+  // Only people who are signed in: a transfer to anyone else could never be answered.
+  const staff = (colleagues.data ?? []).filter((person) => person.live !== false && (myUserId === null || person.user_id !== myUserId));
 
   useEffect(() => {
     if (session?.status === 'completed' && notified.current !== session.uid) {
@@ -81,7 +82,7 @@ export function TransferSheet({ visible, phoneNumber, connected, onClose, onTran
               {!connected ? <AppText variant="supporting">Ready when your call connects.</AppText> : null}
               {colleagues.isPending ? <AppText variant="supporting">Loading staff…</AppText>
                 : colleagues.isError ? <AppButton label="Reload Staff" variant="secondary" compact onPress={() => void colleagues.refetch()} />
-                : staff.length === 0 ? <AppText variant="supporting">No staff on the phone system.</AppText>
+                : staff.length === 0 ? <AppText variant="supporting">No staff are live right now.</AppText>
                 : <View style={styles.panel}>
                   {staff.map((colleague, index) => (
                     <View key={colleague.uid} style={[styles.row, index > 0 && styles.divider]}>
@@ -91,7 +92,7 @@ export function TransferSheet({ visible, phoneNumber, connected, onClose, onTran
                         <View style={styles.meta}>
                           {typeof colleague.available === 'boolean' ? <View style={[styles.dot, { backgroundColor: colleague.available ? ACCENT.mint : ACCENT.red }]} /> : null}
                           <AppText variant="supporting" numberOfLines={1}>
-                            {typeof colleague.available === 'boolean' ? (colleague.available ? 'Available' : 'Busy') : colleague.extension ? `Ext. ${colleague.extension}` : ''}
+                            {typeof colleague.available === 'boolean' ? (colleague.available ? 'Live' : 'Busy') : colleague.extension ? `Ext. ${colleague.extension}` : ''}
                           </AppText>
                         </View>
                       </View>

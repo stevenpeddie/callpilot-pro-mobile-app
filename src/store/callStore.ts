@@ -48,6 +48,7 @@ interface IncomingCallState {
   phoneNumber: string;
   displayName: string;
   callUuid?: string;
+  voiceCallUid?: string;
 }
 
 export interface EndedCallRef {
@@ -90,6 +91,8 @@ interface CallState {
   isLiveCall: boolean;
   incomingCall: IncomingCallState | null;
   activeMobileCallUuid: string | null;
+  /** Actual call record, distinct from a transfer invitation’s native identity. */
+  activeServerCallUid: string | null;
   /** The call that just ended, for the outcome sheet (cleared once shown). */
   lastEndedCall: EndedCallRef | null;
   clearLastEndedCall: () => void;
@@ -111,6 +114,8 @@ interface CallState {
   /** Shows the saved calls, then refreshes the newest page in the background. */
   load: () => Promise<void>;
   loadMoreCalls: () => Promise<void>;
+  /** Owners and administrators: removes one call, or every call with its number, for everyone. */
+  deleteCalls: (callId: string, scope: 'call' | 'number') => Promise<void>;
   /** Forgets this account's call history, in memory and on the phone. */
   resetHistory: () => void;
   markVoicemailRead: (id: string) => void;
@@ -157,6 +162,8 @@ function buildActiveCall(
 let voipInitialised = false;
 /** Bumped whenever a call ends, so a call still being placed knows it was ended. */
 let callGeneration = 0;
+/** True once the current call has connected. A call that never did has no talk time. */
+let callConnected = false;
 /** Bumped on sign-out, so a late response never lands in the next account. */
 let historyGeneration = 0;
 let loadingHistory: Promise<void> | null = null;
@@ -169,10 +176,9 @@ export const useCallStore = create<CallState>((set, get) => {
     callGeneration += 1;
     const { activeCall, calls } = get();
     if (activeCall) {
-      const durationSeconds = Math.max(
-        1,
-        Math.round((Date.now() - activeCall.startedAt) / 1000),
-      );
+      const durationSeconds = callConnected || !get().isLiveCall
+        ? Math.max(1, Math.round((Date.now() - activeCall.startedAt) / 1000))
+        : 0;
       const endedCall: Call = {
         id: `call-local-${Date.now()}`,
         contactId: activeCall.contactId,
@@ -187,7 +193,7 @@ export const useCallStore = create<CallState>((set, get) => {
       set({
         calls: [endedCall, ...calls],
         lastEndedCall: {
-          serverUid: get().activeMobileCallUuid,
+          serverUid: get().activeServerCallUid,
           phoneNumber: activeCall.phoneNumber,
           contactId: activeCall.contactId,
           displayName: activeCall.displayName,
@@ -196,6 +202,7 @@ export const useCallStore = create<CallState>((set, get) => {
         },
       });
     }
+    callConnected = false;
     set({
       activeCall: null,
       callPhase: null,
@@ -203,7 +210,7 @@ export const useCallStore = create<CallState>((set, get) => {
       isMuted: false,
       isOnHold: false,
       isSpeakerOn: false,
-      activeMobileCallUuid: null,
+      activeMobileCallUuid: null, activeServerCallUid: null,
     });
     mobileCallService.finished();
     // Soft "end" tone once the call audio has been released.
@@ -257,6 +264,7 @@ export const useCallStore = create<CallState>((set, get) => {
       const prevPhase = get().callPhase;
       set({ callPhase: phase, isOnHold: phase === 'held' });
       // Restart the timer the moment the call first connects (not on unhold).
+      if (phase === 'active') callConnected = true;
       if (phase === 'active' && prevPhase !== 'active' && prevPhase !== 'held') {
         if (get().activeMobileCallUuid) mobileCallService.markMediaActive();
         const { activeCall } = get();
@@ -287,7 +295,7 @@ export const useCallStore = create<CallState>((set, get) => {
     isLiveCall: false,
     lastEndedCall: null,
     incomingCall: null,
-    activeMobileCallUuid: null,
+    activeMobileCallUuid: null, activeServerCallUid: null,
     pushReady: false,
 
     isMuted: false,
@@ -372,6 +380,20 @@ export const useCallStore = create<CallState>((set, get) => {
       }
     },
 
+    deleteCalls: async (callId, scope) => {
+      const generation = historyGeneration;
+      const gone = new Set(await callService.deleteCalls(callId, scope));
+      if (generation !== historyGeneration) return;
+      const calls = get().calls.filter((call) => !gone.has(call.id));
+      const removed = get().calls.length - calls.length;
+      const next = get().nextCallsOffset;
+      // The server's list is shorter now, so the next page starts earlier.
+      set({ calls, nextCallsOffset: next === null ? null : Math.max(0, next - removed) });
+      if (calls.length) await callHistoryCache.write(calls, get().callContacts);
+      else await callHistoryCache.clear();
+      void get().load(); // voicemails left on those calls go too
+    },
+
     resetHistory: () => {
       historyGeneration += 1;
       loadingHistory = null;
@@ -399,12 +421,12 @@ export const useCallStore = create<CallState>((set, get) => {
       voipInitialised = true;
       voipService.setListener(voipListener);
       get().warmLine();
-      if ((Platform.OS === 'ios' || Platform.OS === 'android') && !usesWebVoipEngine) {
+      if (['android', 'ios'].includes(Platform.OS) && !usesWebVoipEngine) {
         const startPush = () => mobileCallService.start({
           onInvitation: (call) => {
             if (get().activeCall) return;
             set({ incomingCall: { phoneNumber: call.caller.number,
-              displayName: call.caller.name || formatUk(call.caller.number), callUuid: call.call_uuid } });
+              displayName: call.caller.name || formatUk(call.caller.number), callUuid: call.call_uuid, voiceCallUid: call.voice_call_uid || call.call_uuid } });
           },
           onDismiss: (uid) => {
             if (get().incomingCall?.callUuid === uid) set({ incomingCall: null });
@@ -418,10 +440,11 @@ export const useCallStore = create<CallState>((set, get) => {
           onError: (message) => Alert.alert('Incoming call', message),
         });
         startPush();
+        notificationService.setStatusListener((status) => set({ pushReady: status.ready, pushDetail: status.detail }));
         void notificationService.registerRemotePush().then((status) => {
           if (!voipInitialised) return;
           set({ pushReady: status.ready, pushDetail: status.detail });
-          if (status.ready) startPush();
+          if (status.ready || status.ringsByPush) startPush();
           else set({ voipDetail: status.detail || 'Closed-app calls need push registration.' });
         });
       }
@@ -443,6 +466,7 @@ export const useCallStore = create<CallState>((set, get) => {
       callGeneration += 1;
       clearCallIdentity();
       mobileCallService.stop();
+      notificationService.setStatusListener(null);
       notificationService.stopRemotePush();
       keepAlive.stop();
       void voipService.disconnect();
@@ -455,7 +479,7 @@ export const useCallStore = create<CallState>((set, get) => {
         isMuted: false,
         isOnHold: false,
         isSpeakerOn: false,
-        activeMobileCallUuid: null,
+        activeMobileCallUuid: null, activeServerCallUid: null,
         pushReady: false,
       });
     },
@@ -522,10 +546,12 @@ export const useCallStore = create<CallState>((set, get) => {
         isSpeakerOn: false,
         callNotes: [],
         activeMobileCallUuid: incoming.callUuid || null,
+        activeServerCallUid: incoming.voiceCallUid || incoming.callUuid || null,
       });
       try {
         if (incoming.callUuid) {
           const invitation = await mobileCallService.prepareAnswer(incoming.callUuid);
+          set({ activeServerCallUid: invitation.voice_call_uid || invitation.call_uuid });
           await nativeVoipService.answerMobileInvitation(invitation);
         } else await voipService.answer();
       } catch (error) {
@@ -574,7 +600,7 @@ export const useCallStore = create<CallState>((set, get) => {
     addCallNote: (note) => {
       set((s) => ({ callNotes: [...s.callNotes, note] }));
       // Saved to the call record when the server call is known (guide section 13).
-      const uid = get().activeMobileCallUuid;
+      const uid = get().activeServerCallUid;
       if (uid) void callExtrasService.addNote(uid, note).catch(() => undefined);
     },
     clearLastEndedCall: () => set({ lastEndedCall: null }),

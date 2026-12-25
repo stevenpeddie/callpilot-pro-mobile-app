@@ -32,6 +32,8 @@ export interface Colleague {
   extension?: string;
   /** Free to take a call; the dot is hidden when the server does not say. */
   available?: boolean;
+  /** Signed in on the app or the PC phone now. Absent on an older server. */
+  live?: boolean;
   /** Direct number; the call button shows only when there is one. */
   number?: string;
   first_name?: string;
@@ -102,6 +104,12 @@ const liveCallService = {
     return listFrom<Colleague>(data, 'colleagues');
   },
 
+  /** Owners and administrators: takes calls out of everyone's list. Returns the ids removed. */
+  async deleteCalls(callId: string, scope: 'call' | 'number'): Promise<string[]> {
+    const result = await apiRequest<{ deleted: string[] }>('/voice/api/calls/delete/', { method: 'POST', body: { call_uid: callId, scope } });
+    return result.deleted;
+  },
+
   /** Transfers the signed-in user's active call; the server ends this leg. */
   async transfer(target: TransferTarget): Promise<void> {
     await apiRequest('/voice/api/transfer/', { method: 'POST', body: target });
@@ -125,6 +133,10 @@ const mockCallService: typeof liveCallService = {
       { uid: 'mock-colleague-2', name: 'Tom Baker', extension: '103', available: false, number: '+441632960103' },
       { uid: 'mock-colleague-3', name: 'Ellie Grant', extension: '104', available: true, number: '+441632960104' },
     ];
+  },
+  async deleteCalls(callId) {
+    await mockDelay(300);
+    return [callId];
   },
   async transfer() {
     await mockDelay(300);

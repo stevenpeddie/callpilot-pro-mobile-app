@@ -172,10 +172,6 @@ export default function RootLayout() {
               name="incoming-call"
               options={{ animation: 'fade', gestureEnabled: false }}
             />
-            <Stack.Screen
-              name="call-outcome"
-              options={{ animation: 'slide_from_bottom', gestureEnabled: false }}
-            />
             <Stack.Screen name="chat/[id]" />
             <Stack.Screen name="keypad" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="contact/[id]" />

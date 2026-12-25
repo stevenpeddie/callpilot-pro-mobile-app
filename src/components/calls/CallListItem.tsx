@@ -15,6 +15,8 @@ interface CallListItemProps {
   onPress: () => void;
   onAddUnknown?: () => void;
   onCallBack?: () => void;
+  /** Owners and administrators only: hold the row to delete it. */
+  onDelete?: () => void;
 }
 
 /** Contact type shown in the detail line; unknown callers show none. */
@@ -41,7 +43,7 @@ function timeLabel(iso: string): string {
  * Call row: grey avatar, black name, one-line detail ("Received · Candidate · 4:05")
  * with a small coloured arrow for the call type, time, and a call-back button.
  */
-export function CallListItem({ call, contact, onPress, onCallBack }: CallListItemProps) {
+export function CallListItem({ call, contact, onPress, onCallBack, onDelete }: CallListItemProps) {
   // A staff number is never shown under a candidate or client record.
   const linked = call.isStaff ? undefined : contact;
   const name = linked?.name || call.contactName;
@@ -56,6 +58,8 @@ export function CallListItem({ call, contact, onPress, onCallBack }: CallListIte
         accessibilityRole="button"
         accessibilityLabel={`${title}, ${detail}`}
         onPress={onPress}
+        onLongPress={onDelete}
+        accessibilityHint={onDelete ? 'Hold to delete this call' : undefined}
         style={({ pressed }) => [styles.main, pressed && styles.pressed]}
       >
         <Avatar

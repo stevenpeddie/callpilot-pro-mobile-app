@@ -111,8 +111,8 @@ test('iPhone sign-in enrolls the verified session and registers PushKit without 
     }
     assert.equal(q.path, '/jigsaw/devices/handset/native-push/');
     assert.equal(q.headers.Authorization, 'Bearer bound-access');
-    assert.deepEqual(q.body, { apns_token: '', voip_token: 'apple-voip-token', environment: 'production' });
-    return response(200, { voip_registered: true, apns_registered: false });
+    assert.deepEqual(q.body, { apns_token: 'native-device-token', voip_token: 'apple-voip-token', environment: 'production' });
+    return response(200, { voip_registered: true, apns_registered: true });
   });
   assert.equal((await auth.login('owner@example.test', 'fixture')).otpRequired, true);
   await auth.verifyOtp('owner@example.test', '123456');
@@ -120,6 +120,28 @@ test('iPhone sign-in enrolls the verified session and registers PushKit without 
   assert.equal(r.permissionRequests(), 0);
   assert.equal(r.secureWrites[0].options, undefined);
   assert.equal(r.secureWrites.at(-1).options.keychainAccessible, 3);
+});
+
+test('iPhone is Ready only when both Apple tokens are registered, and reports every change', async () => {
+  const r = runtime('ios'), { tokenStore } = r.load('api');
+  await tokenStore.beginSession('bound-access', 'bound-refresh');
+  await tokenStore.saveBoundSession('bound-access', 'bound-refresh', { deviceUid: 'handset', organizationUid: 'business' });
+  const push = r.load('notificationService').notificationService;
+  const seen = [];
+  push.setStatusListener((status) => seen.push(status.ready));
+  let flags = { voip_registered: true, apns_registered: false };
+  r.onFetch(() => response(200, flags));
+  const partial = await push.registerRemotePush();
+  assert.equal(partial.ready, false);
+  assert.equal(partial.ringsByPush, true);
+  assert.match(partial.detail, /notification token/);
+  flags = { voip_registered: false, apns_registered: true };
+  const noVoip = await push.registerRemotePush();
+  assert.equal(noVoip.ready, false);
+  assert.equal(Boolean(noVoip.ringsByPush), false);
+  flags = { voip_registered: true, apns_registered: true };
+  assert.equal((await push.registerRemotePush()).ready, true);
+  assert.deepEqual(seen, [false, false, true]);
 });
 
 test('notification permission changes recover without repeated denied prompts', async () => {

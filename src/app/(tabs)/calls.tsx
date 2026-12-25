@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { CallListItem } from '../../components/calls/CallListItem';
 import { VoicemailCard } from '../../components/calls/VoicemailCard';
@@ -13,9 +13,11 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { ConnectionStatusBar } from '../../components/calls/ConnectionStatusBar';
+import { LineStatusBar } from '../../components/calls/LineStatusBar';
 import { LockScreenCallsPrompt } from '../../components/calls/LockScreenCallsPrompt';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
+import { canManage, useCapabilities } from '../../hooks/useCapabilities';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
@@ -60,6 +62,8 @@ export default function CallsScreen() {
   const moreError = useCallStore((s) => s.loadMoreCallsError);
   const loadingMore = useCallStore((s) => s.loadingMoreCalls);
   const load = useCallStore((s) => s.load);
+  const deleteCalls = useCallStore((s) => s.deleteCalls);
+  const mayDelete = canManage(useCapabilities());
   const loadMore = useCallStore((s) => s.loadMoreCalls);
   const markVoicemailRead = useCallStore((s) => s.markVoicemailRead);
   // The contact book is large and only adds names: it waits for the calls.
@@ -129,6 +133,19 @@ export default function CallsScreen() {
     feedback.success();
     void refetch();
     router.push({ pathname: '/contact/[id]', params: { id } });
+  };
+
+  /** Removes it for everyone, so it always asks first. */
+  const confirmDelete = (call: Call) => {
+    const remove = (scope: 'call' | 'number') => {
+      deleteCalls(call.id, scope).then(feedback.success).catch((error: unknown) =>
+        Alert.alert('Not Deleted', error instanceof Error ? error.message : 'Check your connection and try again.'));
+    };
+    Alert.alert('Delete Call', "This removes it from everyone's call list and voicemail.", [
+      { text: 'Delete This Call', style: 'destructive', onPress: () => remove('call') },
+      { text: 'Delete All From This Number', style: 'destructive', onPress: () => remove('number') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
   };
 
   const openCall = (call: Call) => {
@@ -236,6 +253,7 @@ export default function CallsScreen() {
                 onPress={() => openCall(row.call)}
                 onAddUnknown={() => setAddNumber(row.call.phoneNumber)}
                 onCallBack={() => callBack(row.call.phoneNumber, contactForCall(row.call))}
+                onDelete={mayDelete ? () => confirmDelete(row.call) : undefined}
               />
             )}
           </Animated.View>
@@ -248,6 +266,7 @@ export default function CallsScreen() {
     <ScreenContainer header={header} padded={false}>
       <View style={styles.tabs}>
         <ConnectionStatusBar />
+        <LineStatusBar />
         <LockScreenCallsPrompt />
         <SegmentedTabs tabs={TABS} selected={tab} onSelect={setTab} selectedColors={TAB_FILL} />
       </View>
