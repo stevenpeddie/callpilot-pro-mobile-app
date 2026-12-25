@@ -15,7 +15,7 @@ interface CallListItemProps {
   onPress: () => void;
   onAddUnknown?: () => void;
   onCallBack?: () => void;
-  /** Owners and administrators only: a bin on the row; holding the row works too. */
+  /** Owner only: a bin on the row; holding the row works too. */
   onDelete?: () => void;
 }
 
