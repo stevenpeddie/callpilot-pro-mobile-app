@@ -141,9 +141,16 @@ export default function CallsScreen() {
       deleteCalls(call.id, scope).then(feedback.success).catch((error: unknown) =>
         Alert.alert('Not Deleted', error instanceof Error ? error.message : 'Check your connection and try again.'));
     };
-    Alert.alert('Delete Call', "This removes it from everyone's call list and voicemail.", [
+    const contact = contactForCall(call);
+    const removeContact = (id: string) => {
+      contactService.deleteContact(id).then(() => { feedback.success(); void load(); void refetch(); }).catch((error: unknown) =>
+        Alert.alert('Not Deleted', error instanceof Error ? error.message : 'Check your connection and try again.'));
+    };
+    Alert.alert('Delete', "This removes it from everyone's call list and voicemail.", [
       { text: 'Delete This Call', style: 'destructive', onPress: () => remove('call') },
-      { text: 'Delete All From This Number', style: 'destructive', onPress: () => remove('number') },
+      contact
+        ? { text: 'Delete Contact And All Calls', style: 'destructive', onPress: () => removeContact(contact.id) }
+        : { text: 'Delete All From This Number', style: 'destructive', onPress: () => remove('number') },
       { text: 'Cancel', style: 'cancel' },
     ]);
   };

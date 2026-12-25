@@ -341,7 +341,7 @@ export default function ContactRecordScreen() {
         <ConfirmationModal
           visible={confirmingDelete}
           title="Delete contact?"
-          message={`${name} will be removed from your CallPilot contact cache. The next ATS sync can bring them back.`}
+          message={`${name} will be removed from CallPilot. When the owner deletes a contact, all their calls and voicemails go too.`}
           confirmLabel="Delete"
           onConfirm={deleteContact}
           onCancel={() => setConfirmingDelete(false)}
