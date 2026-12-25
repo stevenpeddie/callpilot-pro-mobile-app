@@ -6,6 +6,7 @@ import Animated from 'react-native-reanimated';
 import { rise } from '../../components/ui/motion';
 import { ScreenContainer } from '../../components/layout/ScreenContainer';
 import { ScreenHeader } from '../../components/layout/ScreenHeader';
+import { BusinessNumbersSetting } from '../../components/settings/BusinessNumbersSetting';
 import { CallForwardingSetting } from '../../components/settings/CallForwardingSetting';
 import { OptionPicker } from '../../components/settings/OptionPicker';
 import { AppButton } from '../../components/ui/AppButton';
@@ -293,6 +294,8 @@ export default function SettingsScreen() {
           <AppButton label="Retry" variant="secondary" compact loading={phone.retrying} onPress={phone.retryStop} />
         </View>
       ) : null}
+
+      <BusinessNumbersSetting />
 
       <SectionHeader title="Automation" />
       <Card padded={false} style={styles.group}>

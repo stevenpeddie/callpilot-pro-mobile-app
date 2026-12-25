@@ -114,7 +114,7 @@ interface CallState {
   /** Shows the saved calls, then refreshes the newest page in the background. */
   load: () => Promise<void>;
   loadMoreCalls: () => Promise<void>;
-  /** Owners and administrators: removes one call, or every call with its number, for everyone. */
+  /** Owner only: removes one call, or every call with its number, for everyone. */
   deleteCalls: (callId: string, scope: 'call' | 'number') => Promise<void>;
   /** Forgets this account's call history, in memory and on the phone. */
   resetHistory: () => void;

@@ -17,7 +17,7 @@ import { LineStatusBar } from '../../components/calls/LineStatusBar';
 import { LockScreenCallsPrompt } from '../../components/calls/LockScreenCallsPrompt';
 import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { listEnter } from '../../components/ui/motion';
-import { canManage, useCapabilities } from '../../hooks/useCapabilities';
+import { isOwner, useCapabilities } from '../../hooks/useCapabilities';
 import { useCommunications } from '../../hooks/useCommunications';
 import { useContacts } from '../../hooks/useContacts';
 import { useCallStore } from '../../store/callStore';
@@ -63,7 +63,7 @@ export default function CallsScreen() {
   const loadingMore = useCallStore((s) => s.loadingMoreCalls);
   const load = useCallStore((s) => s.load);
   const deleteCalls = useCallStore((s) => s.deleteCalls);
-  const mayDelete = canManage(useCapabilities());
+  const mayDelete = isOwner(useCapabilities());
   const loadMore = useCallStore((s) => s.loadMoreCalls);
   const markVoicemailRead = useCallStore((s) => s.markVoicemailRead);
   // The contact book is large and only adds names: it waits for the calls.

@@ -100,6 +100,8 @@ export interface Capabilities {
   business_uid: string;
   device_uid: string;
   can_manage: boolean;
+  /** Only the owner may delete calls and business numbers. Missing on an older server. */
+  is_owner?: boolean;
   role: 'recruiter' | 'manager' | 'admin' | string;
   mode: 'observe' | 'live' | string;
   connections: Record<string, boolean>;
