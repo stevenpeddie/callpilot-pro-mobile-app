@@ -1,4 +1,4 @@
-import { ArrowDownLeft, ArrowUpRight, Phone } from 'lucide-react-native';
+import { ArrowDownLeft, ArrowUpRight, Phone, Trash2 } from 'lucide-react-native';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Call, Contact } from '../../types';
@@ -15,7 +15,7 @@ interface CallListItemProps {
   onPress: () => void;
   onAddUnknown?: () => void;
   onCallBack?: () => void;
-  /** Owners and administrators only: hold the row to delete it. */
+  /** Owner only: a bin on the row; holding the row works too. */
   onDelete?: () => void;
 }
 
@@ -89,6 +89,18 @@ export function CallListItem({ call, contact, onPress, onCallBack, onDelete }: C
       <AppText variant="caption" color={colors.black} style={styles.time}>
         {timeLabel(call.timestamp)}
       </AppText>
+      {onDelete ? (
+        <PressableScale
+          accessibilityRole="button"
+          accessibilityLabel={`Delete call, ${title}`}
+          onPress={onDelete}
+          hitSlop={6}
+          scaleTo={0.95}
+          style={styles.remove}
+        >
+          <Trash2 size={18} color={colors.textPrimary} />
+        </PressableScale>
+      ) : null}
       {onCallBack ? (
         <PressableScale
           silent // own dial tone
@@ -142,6 +154,13 @@ const styles = StyleSheet.create({
   },
   time: {
     fontFamily: fontFamily.semibold,
+  },
+  remove: {
+    width: 20,
+    marginHorizontal: -7,
+    height: layout.callBtn,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   callBack: {
     width: layout.callBtn,

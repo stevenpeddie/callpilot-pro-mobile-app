@@ -8,6 +8,7 @@ const MOCK: Capabilities = {
   business_uid: 'mock-business',
   device_uid: 'mock-device',
   can_manage: true,
+  is_owner: true,
   role: 'admin',
   mode: 'observe',
   connections: { jobadder: true, ai: true, email: true, timesheet_portal: false },
@@ -36,5 +37,6 @@ export function useCapabilitiesQuery() {
   });
 }
 
+export const isOwner = (c: Capabilities | null) => c?.is_owner === true;
 export const canManage = (c: Capabilities | null) => Boolean(c?.can_manage);
 export const isManagerOrAdmin = (c: Capabilities | null) => c?.role === 'manager' || c?.role === 'admin' || Boolean(c?.can_manage);

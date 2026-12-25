@@ -41,7 +41,7 @@ export default function ContactsScreen() {
   const [rowsEnter, setRowsEnter] = useState(true);
 
   const debouncedSearch = useDebouncedValue(search);
-  const { data: contacts, count, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = useContacts(debouncedSearch, true, tab);
+  const { data: contacts, count, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetching, isFetchingNextPage, isFetchNextPageError } = useContacts(debouncedSearch, tab !== 'staff', tab);
   const { startCall } = useCommunications();
   const queryClient = useQueryClient();
   const [syncing, setSyncing] = useState(false);
@@ -79,23 +79,28 @@ export default function ContactsScreen() {
       .finally(() => setSyncing(false));
   };
 
-  // The phone system's staff list; without one, Staff shows the CRM / ATS records.
+  // Staff is the phone system's own list. It never falls back to CRM / ATS contacts.
   const [editingStaff, setEditingStaff] = useState<Colleague | null>(null);
   const myUserId = useMyUserId();
-  const { data: staff = [], refetch: refetchStaff } = useQuery({
+  const { data: staff, isError: staffFailed, refetch: refetchStaff } = useQuery({
     queryKey: ['call-colleagues'],
     queryFn: () => staffService.list(),
     enabled: tab === 'staff',
     retry: 1,
   });
-  // Available / Busy changes with every call: read it again on each visit.
+  // Live changes with every call: read it again on each visit.
   useFocusEffect(
     useCallback(() => {
       if (tab === 'staff') void refetchStaff();
     }, [tab, refetchStaff]),
   );
 
-  const sections = useMemo(() => buildSections(contacts ?? []), [contacts]);
+  // Our own people show under Staff, not mixed into All; a search still finds them.
+  const hideStaff = tab === 'all' && !debouncedSearch.trim();
+  const sections = useMemo(
+    () => buildSections((contacts ?? []).filter((c) => !hideStaff || c.category !== 'staff')),
+    [contacts, hideStaff],
+  );
   const visibleCount = useMemo(() => sections.reduce((n, s) => n + s.data.length, 0), [sections]);
   // Position of each row in the whole list, for the 30 ms stagger.
   const rowIndex = useMemo(() => {
@@ -132,7 +137,13 @@ export default function ContactsScreen() {
   return (
     <ScreenContainer header={header} padded={false}>
       <FilterChips value={tab} onChange={changeTab} />
-      {tab === 'staff' && staff.length > 0 ? (
+      {tab === 'staff' && !staff ? (
+        staffFailed ? (
+          <ErrorState description="Could not load your staff." onRetry={() => void refetchStaff()} />
+        ) : (
+          <LoadingState label="Loading staff…" />
+        )
+      ) : tab === 'staff' && staff ? (
         <StaffList
           staff={staff}
           search={search}

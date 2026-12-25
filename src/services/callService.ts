@@ -104,7 +104,7 @@ const liveCallService = {
     return listFrom<Colleague>(data, 'colleagues');
   },
 
-  /** Owners and administrators: takes calls out of everyone's list. Returns the ids removed. */
+  /** Owner only: takes calls out of everyone's list. Returns the ids removed. */
   async deleteCalls(callId: string, scope: 'call' | 'number'): Promise<string[]> {
     const result = await apiRequest<{ deleted: string[] }>('/voice/api/calls/delete/', { method: 'POST', body: { call_uid: callId, scope } });
     return result.deleted;

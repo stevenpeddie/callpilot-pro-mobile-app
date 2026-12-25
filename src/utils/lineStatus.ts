@@ -25,12 +25,9 @@ export function isThrottled(detail?: string | null): boolean {
   return Boolean(detail && /throttl|rate.?limit|too many requests|line busy|\b429\b/i.test(detail));
 }
 
-/** The line status shown at the top of Calls and Keypad. */
-export function lineBadge(state: LineState, detail?: string | null): { title: string; text: string; colour: 'mint' | 'amber' | 'red' } {
-  if (state === 'online') return { title: 'Connected', text: 'Ready for calls', colour: 'mint' };
-  if (state === 'connecting') return { title: 'Connecting', text: 'Calls may not ring yet', colour: 'amber' };
-  if (state === 'unavailable') return { title: 'Not Connected', text: 'Calling is not available here', colour: 'red' };
-  return { title: 'Not Connected', text: isThrottled(detail) ? 'Line busy, retrying' : 'Calls will not ring', colour: 'red' };
+/** Top of Calls and Keypad: "Live", or a Connect button. No other wording. */
+export function lineBadge(state: LineState): { live: boolean; title: 'Live' | 'Connect'; busy: boolean } {
+  return { live: state === 'online', title: state === 'online' ? 'Live' : 'Connect', busy: state === 'connecting' };
 }
 
 /** Plain-English call failure message for alerts. */
