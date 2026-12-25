@@ -25,7 +25,10 @@ export function StaffList({ staff, search, myUserId, onEdit, onCall }: StaffList
     <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       {rows.length === 0 ? <EmptyState title="No staff found" /> : null}
       {rows.map((person) => {
-        const { uid, name, extension, available, number } = person;
+        const { uid, name, extension, number } = person;
+        // Signed in now; an older server only says whether they are free.
+        const live = person.live ?? person.available;
+        const state = live ? 'Live' : person.live === false ? 'Not Live' : 'Busy';
         const isMe = myUserId !== null && person.user_id === myUserId;
         return (
         <View key={uid} style={styles.row}>
@@ -43,12 +46,12 @@ export function StaffList({ staff, search, myUserId, onEdit, onCall }: StaffList
               {name}
             </AppText>
             <View style={styles.meta}>
-              {typeof available === 'boolean' ? (
-                <View style={[styles.dot, { backgroundColor: available ? ACCENT.mint : ACCENT.red }]} />
+              {typeof live === 'boolean' ? (
+                <View style={[styles.dot, { backgroundColor: live ? ACCENT.mint : ACCENT.red }]} />
               ) : null}
               <AppText variant="supporting" numberOfLines={1}>
                 {[
-                  typeof available === 'boolean' ? (available ? 'Available' : 'Busy') : 'Staff',
+                  typeof live === 'boolean' ? state : 'Staff',
                   extension ? `Ext. ${extension}` : '',
                 ]
                   .filter(Boolean)

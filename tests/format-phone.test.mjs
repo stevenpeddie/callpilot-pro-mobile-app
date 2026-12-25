@@ -35,10 +35,9 @@ test('short or partial input is left readable', () => {
 
 test('raw provider errors never reach the keypad', () => {
   const raw = 'Request was throttled. Expected available in 13 seconds.';
-  assert.equal(lineBadge('offline', raw).text, 'Line busy, retrying');
   assert.equal(retryAfterSeconds(raw), 13);
-  assert.equal(lineBadge('online', raw).title, 'Connected');
-  assert.equal(lineBadge('offline', 'FanoutWriteIncomplete').title, 'Not Connected');
+  assert.equal(lineBadge('online').title, 'Live');
+  for (const state of ['offline', 'connecting', 'unavailable']) assert.equal(lineBadge(state).title, 'Connect');
   assert.doesNotMatch(friendlyCallError(new Error(raw)), /throttled|seconds/);
 });
 

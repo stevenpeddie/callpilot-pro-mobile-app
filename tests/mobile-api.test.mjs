@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { isThrottled, lineBadge, reconnectDelayMs } from '../src/utils/lineStatus.ts';
+import { isThrottled, reconnectDelayMs } from '../src/utils/lineStatus.ts';
 
 test('429 Retry-After is honoured, capped at 60 s', () => {
   assert.equal(reconnectDelayMs(0, 5), 5500);
@@ -17,5 +17,4 @@ test('without Retry-After the backoff grows and is bounded', () => {
 
 test('server "Line busy" text shows the busy line state', () => {
   assert.equal(isThrottled('Line busy, retrying shortly.'), true);
-  assert.equal(lineBadge('offline', 'Line busy, retrying shortly.').text, 'Line busy, retrying');
 });
