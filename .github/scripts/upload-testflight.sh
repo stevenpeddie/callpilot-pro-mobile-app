@@ -2,14 +2,15 @@
 set -euo pipefail
 umask 077
 
-export SIGNING_DIR PROFILE_NAME KEYCHAIN_NAME KEYCHAIN_PASSWORD
+export SIGNING_DIR PROFILE_NAME KEYCHAIN_PATH KEYCHAIN_PASSWORD
 SIGNING_DIR=$(mktemp -d "$RUNNER_TEMP/callpilot-signing.XXXXXX")
 PROFILE_NAME="CallPilot TestFlight $GITHUB_RUN_ID"
-KEYCHAIN_NAME="callpilot-testflight-$GITHUB_RUN_ID"
+KEYCHAIN_PATH="$SIGNING_DIR/callpilot-testflight.keychain"
 KEYCHAIN_PASSWORD=$(openssl rand -hex 24)
 echo "::add-mask::$KEYCHAIN_PASSWORD"
 cleanup() {
-    security delete-keychain "$KEYCHAIN_NAME" >/dev/null 2>&1 || true
+    security delete-keychain "$KEYCHAIN_PATH-db" >/dev/null 2>&1 ||
+        security delete-keychain "$KEYCHAIN_PATH" >/dev/null 2>&1 || true
     rm -rf -- "$SIGNING_DIR"
 }
 trap cleanup EXIT
@@ -27,7 +28,7 @@ platform :ios do
   lane :prepare_distribution do
     signing_dir = ENV.fetch("SIGNING_DIR")
     profile_name = ENV.fetch("PROFILE_NAME")
-    keychain = ENV.fetch("KEYCHAIN_NAME")
+    keychain = ENV.fetch("KEYCHAIN_PATH")
     password = ENV.fetch("KEYCHAIN_PASSWORD")
     key_id = ENV.fetch("ID")
     credentials = app_store_connect_api_key(
@@ -36,12 +37,15 @@ platform :ios do
       key_filepath: File.join(signing_dir, "AuthKey_#{key_id}.p8")
     )
     create_keychain(
-      name: keychain, password: password, default_keychain: true,
+      path: keychain, password: password, default_keychain: true,
       unlock: true, timeout: 7200
     )
+    keychain_path = ["#{keychain}-db", keychain].find { |path| File.file?(path) }
+    UI.user_error!("The TestFlight signing keychain was not created") unless keychain_path
+
     get_certificates(
       api_key: credentials, generate_apple_certs: true, development: false,
-      keychain_path: keychain, keychain_password: password, output_path: signing_dir
+      keychain_path: keychain_path, keychain_password: password, output_path: signing_dir
     )
     get_provisioning_profile(
       api_key: credentials, app_identifier: ENV.fetch("BUNDLE_ID"),
