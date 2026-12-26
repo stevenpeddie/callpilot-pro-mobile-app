@@ -6,7 +6,7 @@ import { ApiError, apiRequest, jigsaw } from './api';
 import { mobileApi } from './mobileApi';
 import { SERVICE_MODE, mockDelay } from './config';
 import { ApiAlert, mapAlert, mapMobileAlert } from './mappers';
-import { LOCKED_ALERT_TYPES, tidyAlerts } from '../utils/alertMeta';
+import { LOCKED_ALERT_TYPES, opensARecord, tidyAlerts } from '../utils/alertMeta';
 
 const SETTINGS_PATH = '/jigsaw/mobile/me/alert-settings/';
 const LOCAL_SETTINGS_KEY = 'callpilot.alert-settings';
@@ -75,12 +75,12 @@ const liveAlertService = {
         all.push(...(data.results ?? []).map(mapMobileAlert).filter((a): a is AppAlert => a !== null));
         offset = typeof data.next === 'number' ? data.next : null;
       }
-      return tidyAlerts(all);
+      return tidyAlerts(all.filter(opensARecord));
     } catch (error) {
       if (!notDeployed(error)) throw error;
     }
     const data = await jigsaw<{ results: ApiAlert[] }>('alerts/?limit=200');
-    return tidyAlerts((data.results ?? []).map(mapAlert).filter((a): a is AppAlert => a !== null));
+    return tidyAlerts((data.results ?? []).map(mapAlert).filter((a): a is AppAlert => a !== null && opensARecord(a)));
   },
 
   /** Legacy alert: mark read. */

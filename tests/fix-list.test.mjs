@@ -3,7 +3,7 @@ import test from 'node:test';
 import {
   atsStatusLabel, attachmentKindFor, displayName, documentNameFromFile, documentTypeLabel, mentionsHours,
 } from '../src/utils/messageMeta.ts';
-import { ALERT_STYLE, alertDetail, alertNameFromTitle, alertTypeOf, tidyAlerts } from '../src/utils/alertMeta.ts';
+import { ALERT_STYLE, alertDetail, alertNameFromTitle, alertTypeOf, opensARecord, tidyAlerts } from '../src/utils/alertMeta.ts';
 
 test('§5.4 names show in normal capitals, display only', () => {
   assert.equal(displayName('ABDULLAH AL-AZZAWI'), 'Abdullah Al-Azzawi');
@@ -65,4 +65,10 @@ test('Go-Live alerts: only the six types, everything else dropped, duplicates me
   assert.equal(tidy[1].id, 'b');
   assert.equal(tidy[1].isRead, false);
   assert.deepEqual(tidy[1].mergedIds, ['b', 'a']);
+});
+
+test('an alert with no record to open is not shown', () => {
+  assert.equal(opensARecord({ relatedContactId: 'c1' }), true);
+  assert.equal(opensARecord({}), false);
+  assert.equal(opensARecord({ relatedContactId: '' }), false);
 });

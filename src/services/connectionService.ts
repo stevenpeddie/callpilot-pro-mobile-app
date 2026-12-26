@@ -18,8 +18,9 @@ export interface Connection {
   state: ConnectionState;
 }
 
+/** LinkedIn is left out until its messages open in the app. */
 export const CONNECTION_KEYS: ConnectionKey[] = [
-  'facebook', 'instagram', 'linkedin', 'x', 'youtube', 'tiktok', 'telegram',
+  'facebook', 'instagram', 'x', 'youtube', 'tiktok', 'telegram',
   'gmail', 'google_calendar', 'google_reviews', 'live_chat', 'slack', 'teams',
 ];
 const STATES: ConnectionState[] = ['available', 'connected', 'requested'];

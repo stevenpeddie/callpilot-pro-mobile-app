@@ -114,6 +114,9 @@ export interface MergeableAlert {
   mergedIds?: string[];
 }
 
+/** An alert is shown only when pressing it opens a record. */
+export const opensARecord = (alert: { relatedContactId?: string }): boolean => Boolean(alert.relatedContactId);
+
 /**
  * Merges duplicates — same type and same record within 10 minutes (pack
  * dedupeKey) — keeping the newest. A merged row is unread if any of its

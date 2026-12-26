@@ -20,6 +20,7 @@ import { IconButton } from '../../components/ui/IconButton';
 import { LoadingState } from '../../components/ui/LoadingState';
 import { PressableScale, rise } from '../../components/ui/motion';
 import { SectionHeader } from '../../components/ui/SectionHeader';
+import { isOwner, useCapabilities } from '../../hooks/useCapabilities';
 import { useCommunications } from '../../hooks/useCommunications';
 import { openPrivateFile } from '../../services/attachments';
 import { contactService } from '../../services/contactService';
@@ -43,6 +44,7 @@ export default function ContactRecordScreen() {
   // Optimistic favourite state; null = follow the loaded record.
   const [favouriteOverride, setFavouriteOverride] = useState<boolean | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const mayDelete = isOwner(useCapabilities());
   // Number restored by Undo until the record reloads.
   const [phoneOverride, setPhoneOverride] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -335,7 +337,7 @@ export default function ContactRecordScreen() {
         initialKind={contact.category === 'client' ? 'client' : 'candidate'}
         onClose={() => setEditing(false)}
         onSave={saveContact}
-        onDelete={() => setConfirmingDelete(true)}
+        onDelete={mayDelete ? () => setConfirmingDelete(true) : undefined}
       >
         {/* Inside the editor: iOS drops a modal opened while another one is closing. */}
         <ConfirmationModal
