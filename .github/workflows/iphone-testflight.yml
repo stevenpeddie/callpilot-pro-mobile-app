@@ -1,6 +1,9 @@
 # Builds the iPhone app in this repository's own GitHub, without an Expo account.
-# One job tests, builds, signs and sends it to TestFlight. It needs this repository secret:
+# One job tests, builds, signs and sends it to TestFlight. It needs these repository secrets:
 #    ASC_KEY_P8 (the full text of the App Store Connect API key "CallPilot GitHub Build", Admin access).
+#    DIST_CERT_P12 (the existing Apple Distribution certificate and its key, a .p12 file in base64).
+#    DIST_CERT_PASSWORD (the password of that .p12 file).
+# It never creates a certificate: Apple allows only two.
 name: iPhone TestFlight
 on:
   push:
@@ -43,6 +46,16 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/build-claim-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >/dev/null
             echo "Another Mac is already building this."
           fi
+      - name: Check the signing secrets
+        if: steps.claim.outputs.mine == 'yes'
+        env:
+          HAS_KEY: ${{ secrets.ASC_KEY_P8 != '' }}
+          HAS_CERT: ${{ secrets.DIST_CERT_P12 != '' && secrets.DIST_CERT_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_KEY" != true ] || [ "$HAS_CERT" != true ]; then
+            echo "::error::Add the repository secrets ASC_KEY_P8, DIST_CERT_P12 and DIST_CERT_PASSWORD."
+            exit 1
+          fi
       - name: Use Xcode 26, which Apple requires
         if: steps.claim.outputs.mine == 'yes'
         run: |
@@ -74,4 +87,6 @@ jobs:
         if: steps.claim.outputs.mine == 'yes'
         env:
           KEY: ${{ secrets.ASC_KEY_P8 }}
+          CERT_P12: ${{ secrets.DIST_CERT_P12 }}
+          CERT_PASSWORD: ${{ secrets.DIST_CERT_PASSWORD }}
         run: bash .github/scripts/upload-testflight.sh

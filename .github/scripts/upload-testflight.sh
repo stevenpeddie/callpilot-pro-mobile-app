@@ -20,8 +20,17 @@ test -n "$KEY"
 printf '%s\n' "$KEY" > "$key_path"
 unset KEY
 
+# The certificate already in use. This build must never create one: Apple allows only two.
+export CERT_PATH="$SIGNING_DIR/distribution.p12"
+: "${CERT_P12:?Add the DIST_CERT_P12 repository secret}" "${CERT_PASSWORD:?Add the DIST_CERT_PASSWORD repository secret}"
+printf '%s' "$CERT_P12" | base64 -D > "$CERT_PATH"
+unset CERT_P12
+
 mkdir -p "$SIGNING_DIR/fastlane"
 cat > "$SIGNING_DIR/fastlane/Fastfile" <<'RUBY'
+require "open3"
+require "openssl"
+
 default_platform(:ios)
 
 platform :ios do
@@ -43,13 +52,20 @@ platform :ios do
     keychain_path = ["#{keychain}-db", keychain].find { |path| File.file?(path) }
     UI.user_error!("The TestFlight signing keychain was not created") unless keychain_path
 
-    get_certificates(
-      api_key: credentials, generate_apple_certs: true, development: false,
-      keychain_path: keychain_path, keychain_password: password, output_path: signing_dir
+    import_certificate(
+      certificate_path: ENV.fetch("CERT_PATH"), certificate_password: ENV.fetch("CERT_PASSWORD"),
+      keychain_path: keychain_path, keychain_password: password
     )
+    FastlaneCore::CertChecker.install_missing_wwdr_certificates(in_keychain: keychain_path)
+
+    pem, = Open3.capture2("security", "find-certificate", "-c", "Apple Distribution", "-p", keychain_path)
+    serial = OpenSSL::X509::Certificate.new(pem).serial
+    certificate = Spaceship::ConnectAPI::Certificate.all.find { |c| c.serial_number.to_s.to_i(16) == serial }
+    UI.user_error!("The saved distribution certificate is no longer in the Apple account. No new one was made.") unless certificate
+
     get_provisioning_profile(
       api_key: credentials, app_identifier: ENV.fetch("BUNDLE_ID"),
-      cert_id: lane_context.fetch(SharedValues::CERT_CERTIFICATE_ID),
+      cert_id: certificate.id,
       output_path: signing_dir, provisioning_name: profile_name,
       ignore_profiles_with_different_name: true
     )
@@ -64,6 +80,7 @@ platform :ios do
 end
 RUBY
 (cd "$SIGNING_DIR" && fastlane ios prepare_distribution)
+unset CERT_PASSWORD
 
 archive_path="$RUNNER_TEMP/CallPilot.xcarchive"
 if ! xcodebuild -workspace ios/CallPilot.xcworkspace -scheme CallPilot -configuration Release \
